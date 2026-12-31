@@ -430,4 +430,4 @@ pytest                # tests
 
 ## License
 
-Apache-2.0. © 2026 Eric Alborn, Anteon Group.
+Apache 2.0, see [LICENSE](LICENSE). © 2026 winoiknow (Eric Alborn, Anteon Group).
