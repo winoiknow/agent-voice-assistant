@@ -134,9 +134,10 @@ thinking|speaking>`; following the log is the quickest way to see where a turn i
 **It started, but doesn't hear anything.** At boot it waits up to a minute for the microphone, and then starts
 without it (`microphone_not_found` in the log). Check the USB cable, then restart the service.
 
-The microphone can also be there and send nothing, which we saw after some starts of an Orange Pi. The assistant
-notices that and restarts the microphone's chip (`microphone_silent`, then `microphone_repaired`). If that doesn't
-help, it logs `microphone_stays_silent`: unplug the reSpeaker, plug it in again, and restart the service.
+The microphone can also be there and send nothing, which we saw after some starts of an Orange Pi. So the assistant
+restarts the microphone's chip once after each boot (`microphone_restarting`). If no sound arrives later, it does
+that again and starts anew, which takes about half a minute (`microphone_silent` or `microphone_stopped_sending`).
+If it logs `microphone_stays_silent`, unplug the reSpeaker, plug it in again, and restart the service.
 
 **A turn hangs in `thinking` (LED stuck pulsing blue).** If the s2s server accepts
 the connection but never produces a response, the turn no longer hangs forever: a

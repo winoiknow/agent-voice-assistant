@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
+import threading
 from functools import partial
 
 from voiceagent.audio import create_audio_io
 from voiceagent.audio.base import AudioIO
-from voiceagent.audio.ready import ensure_microphone, watch_microphone
+from voiceagent.audio.ready import ensure_microphone, restart_chip, watch_microphone
 from voiceagent.config import Settings
 from voiceagent.logging_setup import get_logger
 from voiceagent.media import MediaController
@@ -26,6 +28,10 @@ from voiceagent.respeaker import LedController, create_xvf_host
 from voiceagent.wakeword import create_wake_detector
 
 log = get_logger("app")
+
+
+# How long stopping may take after the microphone failed.
+STOP_S = 15.0
 
 
 class App:
@@ -105,13 +111,19 @@ class App:
                     await keeper
         log.info("stopped")
         if self._microphone_failed:
-            # systemd starts us again, and that repairs the microphone.
+            # systemd starts us again, and we open the microphone anew.
             raise SystemExit(1)
 
     async def _watch(self) -> None:
         assert self._audio is not None
         await watch_microphone(self._audio)
         self._microphone_failed = True
+        # Closing a microphone that is stuck can block forever, and the event loop with it.
+        deadline = threading.Timer(STOP_S, os._exit, (1,))
+        deadline.daemon = True
+        deadline.start()
+        # Before we close it: once the chip is gone, closing works.
+        await restart_chip(create_xvf_host(self.settings.respeaker))
         self.request_shutdown(reason="microphone")
 
 

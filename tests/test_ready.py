@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -68,7 +69,7 @@ class Host(MockXvfHost):
 async def _ensure(host: Host, sends: Any, **more: Any) -> bool:
     return await asyncio.wait_for(ready.ensure_microphone(
         _settings(), asyncio.Event(), host, present=more.pop("present", Mic(True)), sends=sends,
-        every_s=0.01, pause_s=0.01, **more), 2)
+        first_start=more.pop("first_start", lambda: False), every_s=0.01, pause_s=0.01, **more), 2)
 
 
 async def test_a_working_microphone_is_left_alone() -> None:
@@ -98,6 +99,16 @@ async def test_restarts_nothing_when_it_cant_tell() -> None:
 
     assert await _ensure(host, unknown) is False
     assert host.reboots == 0
+
+
+async def test_restarts_the_microphone_once_after_each_boot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    host = Host()
+    for _ in range(2):
+        assert await _ensure(host, Mic(True), first_start=ready.first_start_since_boot) is True
+    assert host.reboots == 1
 
 
 class Quiet(MockAudioIO):
@@ -134,11 +145,30 @@ async def test_ends_with_an_error_so_that_systemd_starts_it_again(
 
     monkeypatch.setattr("voiceagent.app.ensure_microphone", works)
     monkeypatch.setattr("voiceagent.app.watch_microphone", stops)
+    restarted: list[Any] = []
+
+    async def restart(host: Any) -> None:
+        restarted.append(host)
+
+    monkeypatch.setattr("voiceagent.app.restart_chip", restart)
+    timers: list[Any] = []
+
+    class Timer:
+        daemon = False
+
+        def __init__(self, *args: Any) -> None:
+            timers.append(args)
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr("voiceagent.app.threading.Timer", Timer)
     app = App(Settings(audio={"backend": "mock"}, wakeword={"engine": "mock"},
                        respeaker={"simulate": True}))
     with pytest.raises(SystemExit) as end:
         await asyncio.wait_for(app.run(), 3)
     assert end.value.code == 1
+    assert len(restarted) == 1 and len(timers) == 1
 
 
 async def test_shutdown_while_waiting_builds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

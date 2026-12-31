@@ -6,12 +6,15 @@ assistant would listen to that one.
 
 The microphone can also be there and send nothing. We saw that on an Orange Pi Zero 2W: after some
 starts, every USB transfer of sound failed until someone unplugged the reSpeaker. Opening it again
-and resetting the USB device didn't help. Restarting its chip did, so that's what we do.
+and resetting the USB device didn't help. Restarting its chip did, so that's what we do: once after
+each boot, because the microphone keeps its power and its state when the board restarts, and when
+no sound arrives. It can get stuck each time it's opened, so a check before that isn't enough.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -28,7 +31,7 @@ WAIT_S = 60.0
 RESTARTS = 3
 # The chip needs a moment to leave the bus, before waiting for it makes sense.
 RESTART_PAUSE_S = 4.0
-SILENT_S = 10.0
+SILENT_S = 5.0
 _CARDS = Path("/proc/asound/cards")
 # Half a second of 16-bit stereo at 16 kHz. A microphone that got stuck may still send a little.
 _PROBE_BYTES = 32000
@@ -133,6 +136,25 @@ async def wait_for_microphone(
     return True
 
 
+def first_start_since_boot() -> bool:
+    """Whether this is the first call since the board started. The runtime folder is empty then."""
+    folder = os.environ.get("XDG_RUNTIME_DIR")
+    if not folder:
+        return False
+    try:
+        (Path(folder) / "voiceagent-microphone").touch(exist_ok=False)
+    except OSError:
+        return False
+    return True
+
+
+async def restart_chip(host: XvfHost) -> None:
+    try:
+        await asyncio.wait_for(host.reboot(), 5.0)
+    except Exception as exc:
+        log.warning("microphone_restart_failed", error=str(exc) or type(exc).__name__)
+
+
 async def ensure_microphone(
     settings: Settings,
     stop: asyncio.Event,
@@ -140,6 +162,7 @@ async def ensure_microphone(
     *,
     present: Callable[[], Awaitable[bool]] = microphone_present,
     sends: Callable[[], Awaitable[bool | None]] = microphone_sends,
+    first_start: Callable[[], bool] = first_start_since_boot,
     wait_s: float = WAIT_S,
     every_s: float = 1.0,
     pause_s: float = RESTART_PAUSE_S,
@@ -148,6 +171,15 @@ async def ensure_microphone(
 
     Returns whether sound certainly arrives.
     """
+    if not await wait_for_microphone(
+        settings, stop, present=present, wait_s=wait_s, every_s=every_s
+    ):
+        return False
+    if first_start():
+        log.info("microphone_restarting", reason="first start since boot")
+        await restart_chip(host)
+        if await _pause(stop, pause_s):
+            return False
     for restarts in range(RESTARTS + 1):
         if not await wait_for_microphone(
             settings, stop, present=present, wait_s=wait_s, every_s=every_s
@@ -163,10 +195,7 @@ async def ensure_microphone(
         if restarts == RESTARTS:
             break
         log.warning("microphone_silent", action="restarting its chip")
-        try:
-            await host.reboot()
-        except Exception as exc:
-            log.warning("microphone_restart_failed", error=str(exc))
+        await restart_chip(host)
         if await _pause(stop, pause_s):
             return False
     log.error("microphone_stays_silent", hint="unplug the reSpeaker and plug it in again")
@@ -192,4 +221,4 @@ async def watch_microphone(
             return
 
 
-__all__ = ["ensure_microphone", "wait_for_microphone", "watch_microphone"]
+__all__ = ["ensure_microphone", "restart_chip", "wait_for_microphone", "watch_microphone"]
