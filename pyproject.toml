@@ -70,7 +70,7 @@ dev = [
 voiceagent = "voiceagent.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/winoiknow/agent-voice-assistant"
+Homepage = "https://github.com/winoiknow/encadence-smart-speaker"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/voiceagent"]

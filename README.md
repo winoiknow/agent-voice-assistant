@@ -1,8 +1,10 @@
+<p align="center"><img src="docs/banner.png" alt="enCadence Room speaker" width="100%"></p>
+
 # agent-voice-assistant
 
 A light but capable, **headless** wake-word voice assistant for ARM64 single-board
 computers (Raspberry Pi, Banana Pi, Orange Pi, …). It is a **client** of an
-OpenAI-Realtime-compatible [speech2speech](https://github.com/winoiknow/speech2speech)
+OpenAI-Realtime-compatible [speech2speech](https://github.com/winoiknow/encadence-speech2speech)
 server: all STT / LLM / TTS happen off-device. On the SBC it runs wake-word
 detection (openWakeWord), a reSpeaker XVF3800 4-mic array (on-board AEC +
 beamforming), and can play and announce media via Music Assistant / Home Assistant.
@@ -13,7 +15,7 @@ One line — installs system deps, the package, the reSpeaker `xvf_host` binary,
 udev rule, runs a config wizard, and registers a systemd user service:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/winoiknow/encadence-smart-speaker/main/install.sh | bash
 ```
 
 The wizard asks for a setup code from the
@@ -101,7 +103,7 @@ once everything works.
 With a certificate, the key alone is no longer enough, so a key copied from this device is useless
 elsewhere. `enroll` turns it on; without the console, set `realtime.certificate_file`. The server
 decides whether they're used, see speech2speech's
-[CERTIFICATES.md](https://github.com/winoiknow/speech2speech/blob/main/docs/CERTIFICATES.md).
+[CERTIFICATES.md](https://github.com/winoiknow/encadence-speech2speech/blob/main/docs/CERTIFICATES.md).
 
 - The device makes its private key itself and never sends it. It's in the certificate file, readable
   only by its user. Someone who takes the device or its SD card has it too: then remove the device on
@@ -120,7 +122,7 @@ fast-forwards the repo, reinstalls deps, regenerates the unit, and **restarts** 
 the new code actually takes effect), printing the new revision:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/winoiknow/encadence-smart-speaker/main/install.sh | bash
 ```
 
 Your `config.yaml` is kept (the wizard is skipped when one exists). New options ship

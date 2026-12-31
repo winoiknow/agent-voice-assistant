@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agent-voice-assistant uninstaller.
 #   bash uninstall.sh [--purge] [--yes]
-#   curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/uninstall.sh | bash -s -- --yes
+#   curl -fsSL https://raw.githubusercontent.com/winoiknow/encadence-smart-speaker/main/uninstall.sh | bash -s -- --yes
 #
 # Removes the systemd user service, the PulseAudio default-sink pin, the udev rule,
 # the music player, and the install directory (repo + venv). Your config/secrets, the
