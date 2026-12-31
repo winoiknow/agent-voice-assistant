@@ -66,6 +66,18 @@ class RealtimeConfig(_StrictModel):
     ws_base_url: str | None = None  # overrides host/port for WS, e.g. ws://h:8765/v1
     model: str = "local"
     api_key: SecretStr | None = None
+    # This device's certificate (mTLS) and its private key, in one file. When set, the
+    # device gets a certificate from the server here and renews it by itself. If the
+    # server doesn't use certificates, nothing changes. Only with a wss:// address.
+    certificate_file: Path | None = None
+
+    @property
+    def http_url(self) -> str:
+        return (self.base_url or f"http://{self.host}:{self.port}/v1").rstrip("/")
+
+    @property
+    def ws_url(self) -> str:
+        return (self.ws_base_url or f"ws://{self.host}:{self.port}/v1").rstrip("/")
 
     # Audio format on the wire. Default declares the OpenAI standard 24 kHz; the
     # s2s server resamples to/from its internal 16 kHz pipeline. native_16k omits

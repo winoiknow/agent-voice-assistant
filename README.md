@@ -16,7 +16,8 @@ udev rule, runs a config wizard, and registers a systemd user service:
 curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/install.sh | bash
 ```
 
-The wizard asks for your speech2speech URL/API key, wake word (defaults to the
+The wizard asks for a setup code from the
+[enCadence console](#connecting-with-a-setup-code) or your speech2speech URL/API key, the wake word (defaults to the
 bundled **`Belvedere`** model), and optional Music Assistant / Home Assistant
 control. Secrets go to `~/.config/voiceagent/secrets.env` (mode 600), never into
 `config.yaml`. Manage it with:
@@ -68,6 +69,38 @@ On startup we wait for the player to come up and, if it's at `0.0`, restore the
 **last-known listening level** (persisted next to the log file) — falling back to
 `media.startup_volume` (default `0.25`) when there's no record. A player that comes
 up with a real volume is left untouched.
+
+## Connecting with a setup code
+
+If you manage your devices with the enCadence console, add a room speaker there. It shows a setup
+code that works once, for 10 minutes. The install wizard asks for it. On a device that's already
+installed, run:
+
+```bash
+~/agent-voice-assistant/.venv/bin/voiceagent enroll console.example.com ABCD-EFGH-JKLM
+```
+
+It fills in the server's address, this device's own key and its model, gets a certificate, and
+restarts the assistant. The rest of your configuration stays, but comments in `config.yaml` are lost;
+the old files are kept next to it, named `.before-enroll`. They contain the old key, so delete them
+once everything works.
+
+### Certificates (mTLS)
+
+With a certificate, the key alone is no longer enough, so a key copied from this device is useless
+elsewhere. `enroll` turns it on; without the console, set `realtime.certificate_file`. The server
+decides whether they're used, see speech2speech's
+[CERTIFICATES.md](https://github.com/winoiknow/speech2speech/blob/main/docs/CERTIFICATES.md).
+
+- The device makes its private key itself and never sends it. It's in the certificate file, readable
+  only by its user. Someone who takes the device or its SD card has it too: then remove the device on
+  the server and revoke its certificate at the CA.
+- It checks once a day, and renews when fewer than 30 days are left. The old certificate stays until
+  the server has accepted the new one, and the assistant isn't restarted.
+- If a certificate is lost, expired or revoked, an admin has to reset it on the server. The device
+  then gets a new one within an hour, or right away after
+  `systemctl --user restart voiceagent`.
+- In the log, look for `certificate_ready`, `certificate_failed` and `connection_verified`.
 
 ## Updating & uninstalling
 
@@ -349,6 +382,7 @@ and `respeaker.simulate: true`, so they work on a laptop too.
 | `voiceagent run` | Start the assistant (the systemd service runs this). |
 | `voiceagent check-config` | Validate config and print the resolved values (secrets redacted). |
 | `voiceagent init [--force]` | Interactive setup wizard → `config.yaml` + `secrets.env`. |
+| `voiceagent enroll [server] [code]` | Connect with a setup code from the enCadence console. |
 | `voiceagent audio-test` | Capture → playback → wake cue → duck demo. |
 | `voiceagent led-test [state]` | Drive the LED ring (a state, or cycle all). |
 | `voiceagent respeaker-tune` | Apply the configured XVF3800 DSP tuning and read it back. |
@@ -367,6 +401,7 @@ each links to the section above:
 | Warm-up handshake (wake word never sent) | `realtime.warmup_handshake` | on |
 | Turn-stall watchdog | `realtime.turn_watchdog_s` | 75 s |
 | Warm s2s connection (kills cold-connect latency) | `realtime.warm_connection` | off |
+| This device's certificate (mTLS) | `realtime.certificate_file` | off |
 | Music duck vs. pause on a turn | `media.on_turn` | duck |
 | Multi-device wake arbitration | `arbitration.enabled` + `community` | off |
 | Heartbeat metrics + `metrics.json` | `observability.heartbeat_interval_s` / `metrics_file` | 60 s / off |

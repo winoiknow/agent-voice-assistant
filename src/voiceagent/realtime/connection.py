@@ -31,6 +31,8 @@ from typing import Any
 
 from voiceagent.config import RealtimeConfig
 from voiceagent.logging_setup import get_logger
+from voiceagent.realtime.certificate import ClientCertificate
+from voiceagent.realtime.client import closed_because, open_connection
 from voiceagent.realtime.session import RealtimeConnection
 
 log = get_logger("realtime.warm")
@@ -43,8 +45,11 @@ Opener = Callable[[], Awaitable[tuple[Any, RealtimeConnection]]]
 class WarmConnectionManager:
     """Owns one always-warm s2s connection, recycled per wake-session."""
 
-    def __init__(self, cfg: RealtimeConfig, *, opener: Opener | None = None) -> None:
+    def __init__(self, cfg: RealtimeConfig, *, opener: Opener | None = None,
+                 certificate: ClientCertificate | None = None) -> None:
         self.cfg = cfg
+        self._certificate = certificate
+        self._recycle = False  # replace the idle connection at the next opportunity
         self._opener = opener or self._default_open
         self._cm: Any = None  # entered connect() context manager for the live conn
         self._conn: RealtimeConnection | None = None
@@ -71,6 +76,12 @@ class WarmConnectionManager:
                 await self._task
             self._task = None
         await self._close_cm()
+
+    def recycle(self) -> None:
+        """Replace the idle connection, for example to use a new certificate. A
+        conversation in progress goes on: its connection is replaced afterwards anyway."""
+        self._recycle = True
+        self._wake.set()
 
     # ── per-turn ─────────────────────────────────────────────────
     async def acquire(self, timeout: float) -> RealtimeConnection | None:
@@ -103,6 +114,9 @@ class WarmConnectionManager:
     async def _supervise(self) -> None:
         backoff = self.cfg.reconnect_initial_backoff_s
         while not self._closing:
+            lasted = time.monotonic() - self._ready_at
+            if self._conn is not None and lasted > self.cfg.reconnect_max_backoff_s:
+                backoff = self.cfg.reconnect_initial_backoff_s  # it works again
             if self._in_use:
                 await self._idle_wait(1.0)
                 continue
@@ -121,12 +135,26 @@ class WarmConnectionManager:
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2, self.cfg.reconnect_max_backoff_s)
                     continue
-                backoff = self.cfg.reconnect_initial_backoff_s
+                self._recycle = False
                 now = time.monotonic()
                 self._ready_at = now
                 self._last_ping_at = now
                 self._ready.set()
                 log.info("warm_connection_ready")
+            elif (closed := closed_because(self._conn)) is not None:
+                # The server ended it, e.g. because it was restarted or refuses this
+                # device. Don't hammer it: back off unless the connection had lasted.
+                code, reason = closed
+                log.warning("warm_connection_closed", code=code, reason=reason,
+                            retry_in_s=round(backoff, 1))
+                if self._certificate is not None:
+                    self._certificate.refused(reason)
+                await self._close_cm()
+                self._rewarm_not_before = time.monotonic() + backoff
+                backoff = min(backoff * 2, self.cfg.reconnect_max_backoff_s)
+            elif self._recycle:
+                log.info("warm_connection_recycled")
+                await self._close_cm()
             elif self.cfg.warm_refresh_s > 0 and (
                 time.monotonic() - self._ready_at >= self.cfg.warm_refresh_s
             ):
@@ -200,19 +228,7 @@ class WarmConnectionManager:
                 await cm.__aexit__(None, None, None)
 
     async def _default_open(self) -> tuple[Any, RealtimeConnection]:
-        from openai import AsyncOpenAI
-
-        cfg = self.cfg
-        base_url = cfg.base_url or f"http://{cfg.host}:{cfg.port}/v1"
-        ws_base_url = cfg.ws_base_url or f"ws://{cfg.host}:{cfg.port}/v1"
-        client = AsyncOpenAI(
-            api_key=cfg.api_key.get_secret_value() if cfg.api_key else "none",
-            base_url=base_url,
-            websocket_base_url=ws_base_url,
-        )
-        cm = client.realtime.connect(model=cfg.model)
-        conn = await cm.__aenter__()
-        return cm, conn
+        return await open_connection(self.cfg, self._certificate)
 
 
 __all__ = ["WarmConnectionManager"]

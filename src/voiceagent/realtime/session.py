@@ -18,6 +18,8 @@ from voiceagent.audio.base import AudioIO
 from voiceagent.audio.types import AudioFormat
 from voiceagent.config import RealtimeConfig
 from voiceagent.logging_setup import get_logger
+from voiceagent.realtime.certificate import ClientCertificate
+from voiceagent.realtime.client import closed_because, open_connection
 from voiceagent.realtime.resample import resample_pcm16
 
 log = get_logger("realtime.session")
@@ -83,8 +85,10 @@ class RealtimeSession:
         preroll: bytes = b"",
         acquire: AcquireConnection | None = None,
         release: ReleaseConnection | None = None,
+        certificate: ClientCertificate | None = None,
     ) -> None:
         self.cfg = cfg
+        self._certificate = certificate
         self.audio = audio_io
         self.capture_rate = capture_rate
         self.playback_rate = playback_rate
@@ -130,26 +134,13 @@ class RealtimeSession:
                         await self._release()
                 return
 
-        try:
-            from openai import AsyncOpenAI
-        except ImportError as exc:  # pragma: no cover - exercised only on-device
-            raise RuntimeError(
-                "the 'openai' package is required for the realtime client; install "
-                "the 'realtime' extra (pip install '.[realtime]')"
-            ) from exc
-
-        cfg = self.cfg
-        base_url = cfg.base_url or f"http://{cfg.host}:{cfg.port}/v1"
-        ws_base_url = cfg.ws_base_url or f"ws://{cfg.host}:{cfg.port}/v1"
-        client = AsyncOpenAI(
-            api_key=cfg.api_key.get_secret_value() if cfg.api_key else "none",
-            base_url=base_url,
-            websocket_base_url=ws_base_url,
-        )
-        log.info("realtime_connecting", ws_base_url=ws_base_url, model=cfg.model,
+        log.info("realtime_connecting", ws_base_url=self.cfg.ws_url, model=self.cfg.model,
                  wire_rate=self.wire_rate)
-        async with client.realtime.connect(model=cfg.model) as conn:
+        cm, conn = await open_connection(self.cfg, self._certificate)
+        try:
             await self.run_with_connection(conn, duration_s=duration_s)
+        finally:
+            await cm.__aexit__(None, None, None)
 
     # ── testable core: run loops over an injected connection ─────
     async def run_with_connection(
@@ -164,7 +155,11 @@ class RealtimeSession:
         # Send the instructions / session config first. With warm-up enabled this
         # is the only thing on the wire until begin_listening() — it "fires up" the
         # connection while the recv loop waits for session.created.
-        await conn.send(build_session_update(self.cfg))
+        try:
+            await conn.send(build_session_update(self.cfg))
+        except Exception:
+            self._note_refusal(conn)
+            raise
 
         send_task = asyncio.create_task(self._send_loop(conn))
         recv_task = asyncio.create_task(self._recv_loop(conn))
@@ -179,7 +174,13 @@ class RealtimeSession:
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            self._note_refusal(conn)
             await self.audio.play_stream_stop()
+
+    def _note_refusal(self, conn: RealtimeConnection) -> None:
+        closed = closed_because(conn)
+        if closed is not None and self._certificate is not None:
+            self._certificate.refused(closed[1])
 
     async def _send_loop(self, conn: RealtimeConnection) -> None:
         # Warm-up gate: hold until the orchestrator has played the acknowledge
@@ -234,6 +235,8 @@ class RealtimeSession:
             if not self._connected:
                 self._connected = True
                 self._emit("connected")
+        elif etype == "s2s.security":
+            log.info("connection_verified", client_certificate=_attr(event, "client_certificate"))
         elif etype == "input_audio_buffer.speech_started":
             # Barge-in: cut local playback immediately.
             self.audio.play_stream_clear()

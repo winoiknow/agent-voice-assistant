@@ -8,6 +8,7 @@
     voiceagent respeaker-tune [--config …]    Apply DSP tuning and read it back.
     voiceagent wake-test [-s SECONDS] [--config …]   Listen for the wake word.
     voiceagent realtime-test [-s SECONDS] [--config …]   One realtime conversation.
+    voiceagent enroll [SERVER] [CODE]         Connect with a setup code from the enCadence console.
     voiceagent --version
 
 Each command exits non-zero on a missing (2) or invalid (1) config.
@@ -23,12 +24,13 @@ import contextlib
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from pydantic import ValidationError
 
 from voiceagent import __version__
 from voiceagent.app import run_app
-from voiceagent.config import Settings, load_config, resolve_config_path
+from voiceagent.config import Settings, _xdg_config_home, load_config, resolve_config_path
 from voiceagent.diagnostics import (
     run_arbitration_test,
     run_audio_test,
@@ -37,6 +39,16 @@ from voiceagent.diagnostics import (
     run_realtime_test,
     run_respeaker_tune,
     run_wake_test,
+)
+from voiceagent.enroll import (
+    EnrollProblem,
+    Setup,
+    first_certificate,
+    read_config,
+    redeem,
+    restart_service,
+    save,
+    server_address,
 )
 from voiceagent.logging_setup import configure_logging
 from voiceagent.respeaker import LedState
@@ -98,6 +110,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--ack-sound", default="", help="Default acknowledge .wav played when listening starts."
     )
     init_p.add_argument("--force", action="store_true", help="Overwrite existing config.")
+
+    enroll_p = _with_config(sub.add_parser(
+        "enroll", help="Connect with a setup code from the enCadence console."))
+    enroll_p.add_argument("server", nargs="?", help="The console's address.")
+    enroll_p.add_argument("code", nargs="?", help="The setup code. It works once.")
+    enroll_p.add_argument("--secrets", default=None, help="secrets env path.")
+    enroll_p.add_argument("--no-restart", action="store_true", help="Leave the service as it is.")
 
     return parser
 
@@ -200,15 +219,12 @@ def _cmd_arbitration_test(config_path: str | None, seconds: float) -> int:
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
-    from pathlib import Path
-
-    from voiceagent.config import _xdg_config_home
     from voiceagent.setup_wizard import run_wizard
 
     base = _xdg_config_home() / "voiceagent"
     config_path = Path(args.config) if args.config else base / "config.yaml"
     secrets_path = Path(args.secrets) if args.secrets else base / "secrets.env"
-    run_wizard(
+    setup = run_wizard(
         config_path=config_path,
         secrets_path=secrets_path,
         xvf_host_path=args.xvf_host_path,
@@ -219,6 +235,49 @@ def _cmd_init(args: argparse.Namespace) -> int:
     print(f"\nWrote {config_path}")
     if secrets_path.exists():
         print(f"Wrote {secrets_path} (secrets, mode 600)")
+    if setup is not None:
+        print(f"Connected as {setup.name}, using the model {setup.models[0]}.")
+        _report_certificate(setup, config_path.parent)
+    return 0
+
+
+def _report_certificate(setup: Setup, config_dir: Path) -> None:
+    from voiceagent.realtime.certificate import CertificateProblem, NotOffered
+
+    try:
+        expires = first_certificate(setup, config_dir)
+        print(f"Certificate: ready, valid until {expires:%Y-%m-%d}. It renews by itself.")
+    except NotOffered as exc:
+        print(f"Certificate: none, {exc}. The key alone is enough.")
+    except CertificateProblem as exc:
+        print(f"Certificate: not yet, {exc}. It tries again while the assistant runs.")
+
+
+def _cmd_enroll(args: argparse.Namespace) -> int:
+    try:
+        chosen = resolve_config_path(args.config)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    config_path = (chosen or _xdg_config_home() / "voiceagent" / "config.yaml").resolve()
+    secrets_path = Path(args.secrets) if args.secrets else config_path.parent / "secrets.env"
+    try:
+        config = read_config(config_path)
+        server = server_address(args.server or input("Console address: "))
+        setup = redeem(server, args.code or input("Setup code: "))
+        save(setup, config, config_path, secrets_path)
+    except EnrollProblem as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Connected as {setup.name}, using the model {setup.models[0]}.")
+    print(f"The old settings are kept next to {config_path}, named .before-enroll.")
+    if len(setup.models) > 1:
+        others = ", ".join(setup.models[1:])
+        print(f"It may also use {others}: set realtime.model in {config_path}.")
+    _report_certificate(setup, config_path.parent)
+    if not args.no_restart:
+        restarted = restart_service()
+        print("Restarted the assistant." if restarted else "Restart the assistant to use it.")
     return 0
 
 
@@ -245,6 +304,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_arbitration_test(args.config, args.seconds)
         if args.command == "init":
             return _cmd_init(args)
+        if args.command == "enroll":
+            return _cmd_enroll(args)
     except _ConfigExit as exit_:
         return exit_.code
     return 2  # unreachable: subparser is required

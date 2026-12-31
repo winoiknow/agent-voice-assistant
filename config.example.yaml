@@ -24,7 +24,11 @@ realtime:
   # base_url: http://10.0.0.5:8765/v1
   # ws_base_url: ws://10.0.0.5:8765/v1
   model: local
-  # api_key: "your-server-api-key"   # only if the s2s server sets SERVER_API_KEY
+  # api_key: "your-server-api-key"   # only if the s2s server asks for one
+  # certificate_file: ~/.config/voiceagent/certificate.pem
+                             # this device's own certificate and private key (mTLS). The
+                             # device gets it from the server and renews it by itself; a
+                             # server without certificates works as before. Needs wss://.
   native_16k: false          # false = declare OpenAI-standard 24 kHz (recommended);
                              # true  = 16 kHz native fast-path (this server only)
   # With warmup_handshake on, this prompt is sent first to fire up the connection;

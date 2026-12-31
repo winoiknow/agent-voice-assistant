@@ -17,6 +17,14 @@ import yaml
 from pydantic import ValidationError
 
 from voiceagent.config import Settings
+from voiceagent.enroll import (
+    EnrollProblem,
+    Setup,
+    realtime_settings,
+    redeem,
+    server_address,
+    write_private,
+)
 
 InputFn = Callable[[str], str]
 
@@ -25,6 +33,12 @@ def _ask(prompt: str, default: str = "", *, input_fn: InputFn) -> str:
     suffix = f" [{default}]" if default else ""
     value = input_fn(f"{prompt}{suffix}: ").strip()
     return value or default
+
+
+def _ask_required(prompt: str, *, input_fn: InputFn) -> str:
+    while True:
+        if value := _ask(prompt, input_fn=input_fn):
+            return value
 
 
 def _ask_bool(prompt: str, default: bool, *, input_fn: InputFn) -> bool:
@@ -105,19 +119,47 @@ def build_config(
     return config, secrets
 
 
+def _ask_console(input_fn: InputFn) -> str:
+    while True:
+        try:
+            return server_address(_ask("Address of the enCadence console", input_fn=input_fn))
+        except EnrollProblem as exc:
+            print(exc)
+
+
+def _redeem(answers: dict[str, Any], input_fn: InputFn) -> Setup:
+    """Last, when everything else is known: a code works once, and only for a few minutes."""
+    while True:
+        try:
+            return redeem(answers["console"], answers["setup_code"])
+        except EnrollProblem as exc:
+            print(exc)
+            answers["setup_code"] = _ask("Setup code (blank to stop)", input_fn=input_fn)
+            if not answers["setup_code"]:
+                raise SystemExit("Stopped. Nothing was changed.") from None
+
+
 def collect_answers(
     default_model: str, *, default_wake_sound: str = "", input_fn: InputFn
 ) -> dict[str, Any]:
     a: dict[str, Any] = {}
     a["device_name"] = _ask("Device name", socket.gethostname(), input_fn=input_fn)
     a["room"] = _ask("Room (for the prompt, optional)", input_fn=input_fn)
-    a["ws_base_url"] = _ask(
-        "speech2speech WebSocket base URL", "wss://realtime.anteon.group/v1", input_fn=input_fn
+    a["setup_code"] = _ask(
+        "Setup code from the enCadence console (blank to enter the connection yourself)",
+        input_fn=input_fn,
     )
-    a["model_name"] = _ask("Realtime model name", "local", input_fn=input_fn)
-    a["realtime_api_key"] = _ask(
-        "speech2speech API key (blank if none / already set)", input_fn=input_fn
-    )
+    if a["setup_code"]:
+        a["console"] = _ask_console(input_fn)
+    else:
+        a["ws_base_url"] = _ask_required(
+            "speech2speech WebSocket base URL, such as wss://voice.example.com/v1",
+            input_fn=input_fn,
+        )
+        a["model_name"] = _ask("Realtime model name", "local", input_fn=input_fn)
+        a["realtime_api_key"] = _ask(
+            "speech2speech API key (blank if none / already set)", input_fn=input_fn
+        )
     a["wakeword_model"] = _ask(
         "Wake-word model (name or .onnx path)", default_model, input_fn=input_fn
     )
@@ -139,8 +181,8 @@ def collect_answers(
         "Control music via Home Assistant (pause/duck)?", True, input_fn=input_fn
     )
     if a["ha_enabled"]:
-        a["ha_base_url"] = _ask(
-            "Home Assistant base URL", "https://ha.anteon.group", input_fn=input_fn
+        a["ha_base_url"] = _ask_required(
+            "Home Assistant base URL, such as https://ha.example.com", input_fn=input_fn
         )
         a["ha_token"] = _ask("HA long-lived token (blank if already set)", input_fn=input_fn)
         a["ha_entity"] = _ask(
@@ -158,9 +200,7 @@ def write_outputs(
     config_path.write_text(yaml.safe_dump(config, sort_keys=False))
     if secrets:
         secrets_path.parent.mkdir(parents=True, exist_ok=True)
-        lines = [f"{k}={v}" for k, v in secrets.items()]
-        secrets_path.write_text("\n".join(lines) + "\n")
-        secrets_path.chmod(0o600)
+        write_private(secrets_path, "".join(f"{k}={v}\n" for k, v in secrets.items()))
 
 
 def run_wizard(
@@ -172,7 +212,8 @@ def run_wizard(
     default_wake_sound: str = "",
     input_fn: InputFn = input,
     force: bool = False,
-) -> tuple[dict[str, Any], dict[str, str]]:
+) -> Setup | None:
+    """Returns what the setup code gave, or None if there was no code."""
     if config_path.exists() and not force and not _ask_bool(
         f"{config_path} exists. Overwrite?", False, input_fn=input_fn
     ):
@@ -180,11 +221,20 @@ def run_wizard(
     answers = collect_answers(
         default_model, default_wake_sound=default_wake_sound, input_fn=input_fn
     )
+    setup = _redeem(answers, input_fn) if answers["setup_code"] else None
+    if setup is not None:
+        answers |= {
+            "ws_base_url": setup.ws_base_url,
+            "model_name": setup.models[0],
+            "realtime_api_key": setup.api_key,
+        }
     config, secrets = build_config(answers, xvf_host_path=xvf_host_path)
+    if setup is not None:
+        config["realtime"] |= realtime_settings(setup, config_path.resolve().parent)
     # Secrets are optional fields, so the config validates on its own.
     try:
         Settings.model_validate(config)
     except ValidationError as exc:
         raise SystemExit(f"Config failed validation:\n{exc}") from exc
     write_outputs(config, secrets, config_path=config_path, secrets_path=secrets_path)
-    return config, secrets
+    return setup

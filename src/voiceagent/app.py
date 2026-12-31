@@ -18,6 +18,8 @@ from voiceagent.config import Settings
 from voiceagent.logging_setup import get_logger
 from voiceagent.media import MediaController
 from voiceagent.orchestrator import Orchestrator
+from voiceagent.realtime.certificate import ClientCertificate
+from voiceagent.realtime.connection import WarmConnectionManager
 from voiceagent.respeaker import LedController, create_xvf_host
 from voiceagent.wakeword import create_wake_detector
 
@@ -30,6 +32,8 @@ class App:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._orchestrator: Orchestrator | None = None
+        self._certificate = ClientCertificate.from_config(settings.realtime)
+        self._conn_manager: WarmConnectionManager | None = None
 
     def request_shutdown(self, *, reason: str = "signal") -> None:
         log.info("shutdown_requested", reason=reason)
@@ -41,11 +45,9 @@ class App:
         wake = create_wake_detector(self.settings.wakeword, self.settings.audio.capture_rate)
         led = LedController(create_xvf_host(self.settings.respeaker), self.settings.feedback.led)
         media = MediaController(self.settings, audio)
-        conn_manager = None
         if self.settings.realtime.warm_connection:
-            from voiceagent.realtime.connection import WarmConnectionManager
-
-            conn_manager = WarmConnectionManager(self.settings.realtime)
+            self._conn_manager = WarmConnectionManager(
+                self.settings.realtime, certificate=self._certificate)
             log.info("warm_connection_enabled")
         arbitrator = None
         if self.settings.arbitration.enabled:
@@ -56,7 +58,8 @@ class App:
             arbitrator = WakeArbitrator(arb, transport, device_id=self.settings.device.name)
             log.info("arbitration_enabled", community=arb.community)
         return Orchestrator(self.settings, audio, wake, led, media=media,
-                            conn_manager=conn_manager, arbitrator=arbitrator)
+                            conn_manager=self._conn_manager,
+                            certificate=self._certificate, arbitrator=arbitrator)
 
     async def run(self) -> None:
         """Build subsystems and run the orchestrator until shutdown."""
@@ -72,7 +75,17 @@ class App:
             wire_format=("16k-native" if self.settings.realtime.native_16k else "24k-openai"),
         )
         self._orchestrator = self._build_orchestrator()
-        await self._orchestrator.run()
+        keeper = None
+        if self._certificate is not None:
+            keeper = asyncio.create_task(self._certificate.keep(
+                self._conn_manager.recycle if self._conn_manager is not None else None))
+        try:
+            await self._orchestrator.run()
+        finally:
+            if keeper is not None:
+                keeper.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await keeper
         log.info("stopped")
 
 

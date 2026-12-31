@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from voiceagent.config import load_config
@@ -59,7 +60,7 @@ def test_build_config_no_ha_no_sendspin() -> None:
 
 def test_run_wizard_writes_valid_config(tmp_path: Path) -> None:
     responses = iter([
-        "ha-panel", "office", "wss://realtime.example/v1", "local", "sk-abc",
+        "ha-panel", "office", "", "wss://realtime.example/v1", "local", "sk-abc",
         "models/wakeword/hey_panel.onnx", "",  # wake sound
         "y",  # pulse default
         "y", "ha-panel-voice",  # sendspin
@@ -72,7 +73,8 @@ def test_run_wizard_writes_valid_config(tmp_path: Path) -> None:
         default_model="alexa", input_fn=lambda _p: next(responses), force=True,
     )
     assert cfg.exists() and sec.exists()
-    assert oct(sec.stat().st_mode)[-3:] == "600"
+    if os.name == "posix":
+        assert oct(sec.stat().st_mode)[-3:] == "600"
     assert "VOICEAGENT_REALTIME__API_KEY=sk-abc" in sec.read_text()
     assert "sk-abc" not in cfg.read_text()  # secret not in config
     # and the written config loads + validates
