@@ -66,6 +66,7 @@ class Orchestrator:
         media: Any = None,
         conversation_factory: ConversationFactory | None = None,
         conn_manager: Any = None,
+        certificate: Any = None,
         arbitrator: Any = None,
         metrics: Metrics | None = None,
     ) -> None:
@@ -75,6 +76,7 @@ class Orchestrator:
         self.led = led
         self.media = media
         self._conn_manager = conn_manager
+        self._certificate = certificate
         self._arbitrator = arbitrator
         self.metrics = metrics or Metrics()
         self._reporter = MetricsReporter(self.metrics, settings.observability)
@@ -365,4 +367,5 @@ class Orchestrator:
             preroll=preroll,
             acquire=acquire,
             release=release,
+            certificate=self._certificate,
         )

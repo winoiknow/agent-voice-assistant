@@ -15,6 +15,7 @@ from voiceagent.config import Settings
 from voiceagent.logging_setup import get_logger
 from voiceagent.media import SendspinDaemon
 from voiceagent.realtime import RealtimeSession
+from voiceagent.realtime.certificate import ClientCertificate
 from voiceagent.respeaker import LedController, LedState, create_xvf_host
 from voiceagent.wakeword import create_wake_detector
 
@@ -151,6 +152,7 @@ async def run_realtime_test(settings: Settings, *, seconds: float = 30.0) -> dic
         capture_rate=settings.audio.capture_rate,
         playback_rate=settings.audio.playback_rate,
         on_event=on_event,
+        certificate=ClientCertificate.from_config(settings.realtime),
     )
     async with io:
         await session.run(duration_s=seconds)

@@ -43,7 +43,9 @@ wakeword = [
 # Realtime client to the speech2speech server. Not needed for dev/CI unit tests
 # (the session loop is tested with a fake connection); resampling needs numpy+scipy.
 realtime = [
-    "openai[realtime]>=1.60",  # the realtime extra pulls in websockets
+    "openai[realtime]>=2.41,<3",  # the realtime extra pulls in websockets
+    "cryptography>=43",  # this device's certificate
+    "httpx>=0.27",
     "numpy>=1.24",
     "scipy>=1.10",
 ]
@@ -61,6 +63,7 @@ dev = [
     "numpy>=1.24",
     "scipy>=1.10",
     "httpx>=0.27",
+    "cryptography>=43",
 ]
 
 [project.scripts]

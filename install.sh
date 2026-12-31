@@ -180,6 +180,7 @@ $(say "Installed — agent-voice-assistant @ $NEW_REV")
   Service   : systemctl --user status voiceagent
   Logs      : journalctl --user -u voiceagent -f
   Config    : $CONFIG_DIR/config.yaml   (re-run: voiceagent init --force)
+  Connect   : $INSTALL_DIR/.venv/bin/voiceagent enroll   (with a setup code from the enCadence console)
   Update    : re-run this installer (curl … | bash) — idempotent, restarts the service
   Uninstall : bash $INSTALL_DIR/uninstall.sh   (add --purge to also remove config/state)
 

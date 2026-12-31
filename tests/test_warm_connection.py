@@ -249,3 +249,74 @@ async def test_session_falls_back_when_no_warm_connection() -> None:
         with pytest.raises(Exception):  # noqa: B017 - any inline-connect failure proves fallback
             await asyncio.wait_for(sess.run(duration_s=1.0), timeout=5.0)
     assert release_called is False  # release only runs when a warm conn was used
+
+
+class FakeClosedWS:
+    close_code = 4003
+    close_reason = "certificate_revoked"
+
+
+async def test_warm_manager_backs_off_when_refused_and_tells_the_certificate() -> None:
+    reasons: list[str] = []
+    opened: list[FakeCM] = []
+
+    class Certificate:
+        def refused(self, reason: str) -> None:
+            reasons.append(reason)
+
+    async def opener() -> tuple[FakeCM, FakeConn]:
+        conn = FakeConn()
+        conn._connection = FakeClosedWS()  # type: ignore[attr-defined]
+        opened.append(FakeCM())
+        return opened[-1], conn
+
+    cfg = _cfg(reconnect_initial_backoff_s=0.05, reconnect_max_backoff_s=10.0)
+    mgr = WarmConnectionManager(cfg, opener=opener, certificate=Certificate())  # type: ignore[arg-type]
+    await mgr.start()
+    await asyncio.sleep(0.6)
+    await mgr.stop()
+    assert reasons and set(reasons) == {"certificate_revoked"}
+    assert 2 <= len(opened) <= 5  # 0.05, 0.1, 0.2, 0.4 s apart instead of constantly
+
+
+async def test_warm_manager_forgets_old_trouble_once_a_connection_lasts() -> None:
+    opened: list[float] = []
+
+    async def opener() -> tuple[FakeCM, FakeConn]:
+        opened.append(asyncio.get_running_loop().time())
+        if len(opened) in (1, 2, 3, 5):
+            raise RuntimeError("down")
+        return FakeCM(), FakeConn()
+
+    cfg = _cfg(reconnect_initial_backoff_s=0.05, reconnect_max_backoff_s=0.2)
+    mgr = WarmConnectionManager(cfg, opener=opener)
+    await mgr.start()
+    assert await mgr.acquire(timeout=2.0) is not None
+    await asyncio.sleep(1.3)  # longer than the longest wait, and than one look at it
+    await mgr.release()
+    assert await mgr.acquire(timeout=2.0) is not None
+    assert opened[5] - opened[4] < 0.15  # the first wait again, not the longest
+    await mgr.stop()
+
+
+async def test_warm_manager_recycles_the_idle_connection_but_not_one_in_use() -> None:
+    opened: list[FakeCM] = []
+
+    async def opener() -> tuple[FakeCM, FakeConn]:
+        opened.append(FakeCM())
+        return opened[-1], FakeConn()
+
+    mgr = WarmConnectionManager(_cfg(), opener=opener)
+    await mgr.start()
+    await asyncio.sleep(0.05)
+    mgr.recycle()
+    await asyncio.sleep(0.1)
+    assert len(opened) == 2 and opened[0].closed
+    assert await mgr.acquire(timeout=1.0) is not None
+    mgr.recycle()
+    await asyncio.sleep(0.1)
+    assert len(opened) == 2 and not opened[1].closed
+    await mgr.release()
+    await asyncio.sleep(0.1)
+    assert len(opened) == 3  # replaced once, not twice
+    await mgr.stop()
