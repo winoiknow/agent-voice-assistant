@@ -127,6 +127,13 @@ journalctl --user -u voiceagent -f        # follow logs (state= lines track the 
 The state machine logs each transition as `state value=<idle|engaging|listening|
 thinking|speaking>`; following the log is the quickest way to see where a turn is.
 
+**It doesn't start with the board.** It's a service of your user, which starts at boot when
+`loginctl show-user $(id -un) -p Linger` says `yes`. The installer turns that on; by hand it's
+`sudo loginctl enable-linger $(id -un)`. Without a screen, your user also has to be in the `audio` group.
+
+**It started, but doesn't hear anything.** At boot it waits up to a minute for the microphone, and then starts
+without it (`microphone_not_found` in the log). Check the USB cable, then restart the service.
+
 **A turn hangs in `thinking` (LED stuck pulsing blue).** If the s2s server accepts
 the connection but never produces a response, the turn no longer hangs forever: a
 **watchdog** (`realtime.turn_watchdog_s`, default 75 s) aborts the turn, plays the

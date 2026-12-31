@@ -102,5 +102,6 @@ cat <<EOF
 $(say "Uninstalled.")
 Left in place (shared / not ours to remove):
   - apt packages: git, python3-venv, libportaudio2, alsa-utils, chrony, …
-  - any 'loginctl enable-linger' you set up for unattended boot
+  - PulseAudio, if the installer added it
+  - starting this user's services at boot; to turn it off: sudo loginctl disable-linger $(id -un)
 EOF

@@ -29,6 +29,9 @@ HaClientFactory = Callable[[HomeAssistantConfig], Any]
 # startup volume. The player advertises at 0.0 on connect; ~60 s covers reconnect.
 _STARTUP_POLL_INTERVAL_S = 2.0
 _STARTUP_POLL_TRIES = 30
+# After a power cut, Home Assistant and Music Assistant start too, and take longer than a board.
+_STARTUP_SLOW_INTERVAL_S = 10.0
+_STARTUP_SLOW_TRIES = 120
 
 
 class MediaController:
@@ -129,8 +132,10 @@ class MediaController:
         if self._ha is None or not self._entity:
             return
         try:
-            for _ in range(_STARTUP_POLL_TRIES):
-                await asyncio.sleep(_STARTUP_POLL_INTERVAL_S)
+            for n in range(_STARTUP_POLL_TRIES + _STARTUP_SLOW_TRIES):
+                await asyncio.sleep(
+                    _STARTUP_POLL_INTERVAL_S if n < _STARTUP_POLL_TRIES
+                    else _STARTUP_SLOW_INTERVAL_S)
                 try:
                     cur = await self._ha.get_volume(self._entity)
                 except Exception:

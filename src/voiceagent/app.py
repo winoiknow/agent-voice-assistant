@@ -14,6 +14,7 @@ import signal
 from functools import partial
 
 from voiceagent.audio import create_audio_io
+from voiceagent.audio.ready import wait_for_microphone
 from voiceagent.config import Settings
 from voiceagent.logging_setup import get_logger
 from voiceagent.media import MediaController
@@ -34,9 +35,11 @@ class App:
         self._orchestrator: Orchestrator | None = None
         self._certificate = ClientCertificate.from_config(settings.realtime)
         self._conn_manager: WarmConnectionManager | None = None
+        self._stop = asyncio.Event()
 
     def request_shutdown(self, *, reason: str = "signal") -> None:
         log.info("shutdown_requested", reason=reason)
+        self._stop.set()
         if self._orchestrator is not None:
             self._orchestrator.request_shutdown()
 
@@ -74,6 +77,10 @@ class App:
             device=self.settings.device.name,
             wire_format=("16k-native" if self.settings.realtime.native_16k else "24k-openai"),
         )
+        await wait_for_microphone(self.settings, self._stop)
+        if self._stop.is_set():
+            log.info("stopped")
+            return
         self._orchestrator = self._build_orchestrator()
         keeper = None
         if self._certificate is not None:

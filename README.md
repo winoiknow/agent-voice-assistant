@@ -22,8 +22,7 @@ Only the wake word is recognized on the device. The rest happens on your
 
 **On the board**
 
-- [ ] Ubuntu or Debian for ARM, 64-bit, with Python 3.11 or later. It's in use on Ubuntu 24.04
-- [ ] A desktop system that **logs in by itself**. The assistant uses its sound system, and only starts after a power cut once your user is logged in
+- [ ] Ubuntu or Debian for ARM, 64-bit, with Python 3.11 or later. It's in use on Ubuntu 24.04. It needs no screen and no desktop
 - [ ] A normal user who may use `sudo`. Don't install it as root
 - [ ] About 1 GB of free space, and an internet connection
 
@@ -62,6 +61,8 @@ They are about the wake word, sound, music and Home Assistant. If you're not sur
 boards. The wake word is **"Belvedere"** unless you choose another.
 
 After that, the installer builds the music player. That's slow on a small board, but it needs no more answers.
+
+If it ends with **Restart the board once**, do that: `sudo reboot`. From then on, the speaker starts by itself with the board, also after a power cut.
 
 ### 4. Try it
 
