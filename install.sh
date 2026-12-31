@@ -64,8 +64,7 @@ pip install --quiet -e ".[audio,wakeword,realtime,media]"
 pip install --quiet --no-deps openwakeword
 
 # 3b. Build the sendspin-cpp player from source and install it to ~/.local/bin
-#     (build deps were installed in step 1, so skip the script's apt step). This
-#     also applies our patch giving the player a stable, name-derived client id.
+#     (build deps were installed in step 1, so skip the script's apt step).
 say "Building the sendspin-cpp player (slow on an SBC — first build only)"
 bash scripts/build-sendspin-cpp.sh --no-deps --install
 

@@ -59,9 +59,18 @@ app supervises it as a sidecar (`media.sendspin.enabled`). It:
   Python `sendspin` CLI that didn't truly implement volume, which forced a turn-end
   replay workaround — now removed.)*
 
-Our build applies one patch (`patches/sendspin-cpp/`) giving the client a **stable,
-name-derived id**, so each device is its own MA player. Point
+**Music Assistant 2.11 or newer** is required, and it has to **pair** with the player once:
+
+1. In Music Assistant, open the new player's settings and start pairing. Leave the window open.
+2. On the device, look up the code: `grep pairing_code ~/.local/state/voiceagent/voiceagent.log | tail -1`
+3. Enter it in that same window. Every time the window opens, there's a new code.
+
+The player's identity and the pairing are in `~/.sendspin.json`. Keep that file private; without it,
+the player is a new one that has to be paired again. Point
 `media.home_assistant.media_player_entity` at the entity MA assigns it.
+
+> **Updating from sendspin-cpp 0.6:** Music Assistant sees a new player. Pair it, remove the old
+> player, and give the new one's entity the old name in Home Assistant.
 
 The player re-registers at **volume `0.0` (silent) every time it (re)connects** to
 Music Assistant, so a reboot or service restart would otherwise leave music muted.

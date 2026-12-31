@@ -257,12 +257,10 @@ class SendspinConfig(_StrictModel):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     extra_args: list[str] = Field(default_factory=list)
     # WebSocket listen port the client advertises via mDNS. None => omit the flag
-    # and use the binary's default (8928). The v0.6.1 basic_client has NO port
-    # flag (fixed 8928); only set this if your build adds `-p`.
+    # and use the binary's default (8928).
     port: int | None = None
-    # Stable client id sent via `-i` (our patched basic_client). None => the binary
-    # derives it from `name` (a slug), which is unique per device. Set it explicitly
-    # only to pin a specific Music Assistant player/entity identity.
+    # No longer used, kept so that older configurations still load. Since sendspin-cpp
+    # 0.9 the player's identity is a key it makes itself, kept in ~/.sendspin.json.
     client_id: str | None = None
 
 

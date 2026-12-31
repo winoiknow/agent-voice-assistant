@@ -128,10 +128,7 @@ media:
     server_url: null         # null = mDNS auto-discovery (Music Assistant finds it)
     log_level: INFO
     extra_args: []
-    port: null               # null = binary default (8928). v0.6.1 basic_client has
-                             # no -p flag; only set if your build adds one.
-    client_id: null          # null = basic_client derives a stable slug from name
-                             # (unique per device). Set to pin a specific MA player.
+    port: null               # null = binary default (8928)
   home_assistant:
     enabled: false
     base_url: null           # http://homeassistant.local:8123
