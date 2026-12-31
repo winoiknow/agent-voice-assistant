@@ -211,12 +211,12 @@ class MediaController:
         last: float | None = None
         for _ in range(6):  # ~1.2 s worst case
             try:
-                last = await self._ha.get_volume(self._entity)
+                volume: float | None = await self._ha.get_volume(self._entity)
             except Exception:
                 return prev
-            if last is not None and prev is not None and abs(last - prev) <= 0.01:
-                return last
-            prev = last
+            if volume is not None and prev is not None and abs(volume - prev) <= 0.01:
+                return volume
+            prev = last = volume
             await asyncio.sleep(0.2)
         return last
 
