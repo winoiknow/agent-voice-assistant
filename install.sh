@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # agent-voice-assistant installer.
-#   curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/winoiknow/encadence-smart-speaker/main/install.sh | bash
 #
 # Installs system deps, the package + on-device extras, the reSpeaker xvf_host
 # control binary and a udev rule, runs the config wizard, builds the sendspin-cpp
 # music player, and registers a systemd user service. Idempotent — re-run to update.
 set -euo pipefail
 
-REPO_URL="${VOICEAGENT_REPO:-https://github.com/winoiknow/agent-voice-assistant.git}"
+REPO_URL="${VOICEAGENT_REPO:-https://github.com/winoiknow/encadence-smart-speaker.git}"
 BRANCH="${VOICEAGENT_BRANCH:-main}"
 INSTALL_DIR="${VOICEAGENT_DIR:-$HOME/agent-voice-assistant}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/voiceagent"
