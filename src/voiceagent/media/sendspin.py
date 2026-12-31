@@ -8,11 +8,16 @@ ducking are handled via Home Assistant + local PipeWire.
 Note: the client uses the Avahi compat layer for mDNS, so the host must run the
 system ``avahi-daemon`` for discovery to work (build it with
 ``scripts/build-sendspin-cpp.sh``).
+
+Music Assistant has to pair with the player once. It asks for a code, which the client prints when
+the pairing starts. We log it as ``music_player_pairing_code``. The client also prints a permanent
+pairing secret, which we never log.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import signal
 import sys
@@ -36,6 +41,10 @@ _CPP_LOG_LEVEL = {
 }
 
 
+_PAIRING_CODE = re.compile(r"Pairing code: ([0-9-]+)")
+_PAIRING_SECRET = re.compile(r"Pairing (?:token|PSK)", re.IGNORECASE)
+
+
 def _resolve_binary(binary: str) -> str:
     """Resolve a bare binary name to the venv's copy if it isn't on PATH."""
     if "/" in binary or shutil.which(binary):
@@ -52,15 +61,13 @@ class SendspinDaemon:
         self._log_task: asyncio.Task[None] | None = None
 
     def argv(self) -> list[str]:
-        # sendspin-cpp basic_client: positional name, -l level, -i client_id,
+        # sendspin-cpp basic_client: positional name, -l level, -p port,
         # -u url. No audio-device/hardware-volume flags — it plays to the
         # PortAudio default sink with music-only software volume wired through
         # the protocol's volume role.
         binary = _resolve_binary(self.cfg.binary or _DEFAULT_BINARY)
         argv = [binary, self.name, "-l", _CPP_LOG_LEVEL[self.cfg.log_level]]
-        if self.cfg.client_id:  # else the patched binary derives a slug from name
-            argv += ["-i", self.cfg.client_id]
-        if self.cfg.port is not None:  # v0.6.1 basic_client has no -p (fixed 8928)
+        if self.cfg.port is not None:
             argv += ["-p", str(self.cfg.port)]
         if self.cfg.server_url:
             argv += ["-u", self.cfg.server_url]
@@ -93,7 +100,9 @@ class SendspinDaemon:
         assert self._proc is not None and self._proc.stdout is not None
         async for raw in self._proc.stdout:
             line = raw.decode(errors="replace").rstrip()
-            if line:
+            if code := _PAIRING_CODE.search(line):
+                log.info("music_player_pairing_code", code=code[1])
+            elif line and not _PAIRING_SECRET.search(line):
                 log.debug("sendspin", line=line)
 
     async def stop(self) -> None:

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+import structlog
 
 from voiceagent.config import SendspinConfig
-from voiceagent.media import SendspinDaemon
+from voiceagent.media import SendspinDaemon, sendspin
 
 
 def test_argv_mdns_mode_is_default() -> None:
@@ -13,15 +18,14 @@ def test_argv_mdns_mode_is_default() -> None:
     assert argv[0] == "sendspin-cpp"
     assert argv[1] == "kitchen"  # positional friendly name
     assert argv[argv.index("-l") + 1] == "info"  # INFO -> cpp's lowercase 'info'
-    assert "-p" not in argv  # v0.6.1 basic_client has no port flag (fixed 8928)
+    assert "-p" not in argv
     assert "-u" not in argv  # mDNS discovery mode
-    assert "-i" not in argv  # no client_id set -> binary derives a slug
 
 
-def test_argv_pins_client_id_when_set() -> None:
+def test_an_old_client_id_is_ignored() -> None:
+    # sendspin-cpp has no -i any more and would refuse to start
     cfg = SendspinConfig(name="ha-panel-voice", client_id="ha-panel-voice")
-    argv = SendspinDaemon(cfg).argv()
-    assert argv[argv.index("-i") + 1] == "ha-panel-voice"
+    assert "-i" not in SendspinDaemon(cfg).argv()
 
 
 def test_argv_cpp_with_url_port_and_extra() -> None:
@@ -65,6 +69,35 @@ async def test_start_is_idempotent() -> None:
     await d.start()  # no second process
     assert d._proc is proc
     await d.stop()
+
+
+async def test_logs_the_pairing_code_but_never_the_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "player.py"
+    printed = (
+        "I sendspin.record_store: Provisioned Sendspin Pairing PSK: SECRET1",
+        "Pairing token: SECRET2",
+        ">>> Pairing code: 123-456",
+        ">>> Session: paired",
+    )
+
+    class Printing(SendspinDaemon):
+        def argv(self) -> list[str]:
+            return [sys.executable, str(script)]
+
+    script.write_text("\n".join(f"print({line!r})" for line in printed))
+    seen = structlog.testing.LogCapture()  # at every level, whatever is configured
+    logger = structlog.wrap_logger(None, processors=[seen], wrapper_class=structlog.BoundLogger)
+    monkeypatch.setattr(sendspin, "log", logger)
+    d = Printing(SendspinConfig(), default_name="dev")
+    await d.start()
+    assert d._log_task is not None
+    await asyncio.wait_for(d._log_task, 10)
+    await d.stop()
+    logs = seen.entries
+    assert {"event": "music_player_pairing_code", "code": "123-456", "log_level": "info"} in logs
+    assert ">>> Session: paired" in str(logs) and "SECRET" not in str(logs)
 
 
 async def test_missing_binary_raises() -> None:
