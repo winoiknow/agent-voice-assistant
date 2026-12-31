@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.png" alt="enCadence Room speaker" width="100%"></p>
+
 # agent-voice-assistant
 
 A light but capable, **headless** wake-word voice assistant for ARM64 single-board
