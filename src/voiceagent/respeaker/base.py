@@ -50,6 +50,10 @@ class XvfHost(ABC):
         if save and tuning:
             await self.save_configuration()
 
+    async def reboot(self) -> None:
+        """Restart the chip. It leaves the USB bus and comes back within seconds."""
+        await self.set_param("REBOOT", [1])
+
     # ── LED primitives ───────────────────────────────────────────
     @abstractmethod
     async def led_effect(self, effect: LedEffect) -> None:

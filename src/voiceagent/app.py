@@ -14,7 +14,8 @@ import signal
 from functools import partial
 
 from voiceagent.audio import create_audio_io
-from voiceagent.audio.ready import wait_for_microphone
+from voiceagent.audio.base import AudioIO
+from voiceagent.audio.ready import ensure_microphone, watch_microphone
 from voiceagent.config import Settings
 from voiceagent.logging_setup import get_logger
 from voiceagent.media import MediaController
@@ -36,6 +37,8 @@ class App:
         self._certificate = ClientCertificate.from_config(settings.realtime)
         self._conn_manager: WarmConnectionManager | None = None
         self._stop = asyncio.Event()
+        self._audio: AudioIO | None = None
+        self._microphone_failed = False
 
     def request_shutdown(self, *, reason: str = "signal") -> None:
         log.info("shutdown_requested", reason=reason)
@@ -44,7 +47,7 @@ class App:
             self._orchestrator.request_shutdown()
 
     def _build_orchestrator(self) -> Orchestrator:
-        audio = create_audio_io(self.settings.audio)
+        audio = self._audio = create_audio_io(self.settings.audio)
         wake = create_wake_detector(self.settings.wakeword, self.settings.audio.capture_rate)
         led = LedController(create_xvf_host(self.settings.respeaker), self.settings.feedback.led)
         media = MediaController(self.settings, audio)
@@ -77,11 +80,14 @@ class App:
             device=self.settings.device.name,
             wire_format=("16k-native" if self.settings.realtime.native_16k else "24k-openai"),
         )
-        await wait_for_microphone(self.settings, self._stop)
+        sends = await ensure_microphone(
+            self.settings, self._stop, create_xvf_host(self.settings.respeaker))
         if self._stop.is_set():
             log.info("stopped")
             return
         self._orchestrator = self._build_orchestrator()
+        # Only when it worked at the start: otherwise we would restart over and over.
+        watcher = asyncio.create_task(self._watch()) if sends else None
         keeper = None
         if self._certificate is not None:
             keeper = asyncio.create_task(self._certificate.keep(
@@ -89,11 +95,24 @@ class App:
         try:
             await self._orchestrator.run()
         finally:
+            if watcher is not None:
+                watcher.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await watcher
             if keeper is not None:
                 keeper.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await keeper
         log.info("stopped")
+        if self._microphone_failed:
+            # systemd starts us again, and that repairs the microphone.
+            raise SystemExit(1)
+
+    async def _watch(self) -> None:
+        assert self._audio is not None
+        await watch_microphone(self._audio)
+        self._microphone_failed = True
+        self.request_shutdown(reason="microphone")
 
 
 async def run_app(settings: Settings) -> None:

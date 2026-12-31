@@ -59,6 +59,7 @@ class SounddeviceAudioIO(AudioIO):
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stopped = asyncio.Event()
+        self._last_frame: float | None = None
         # Streaming playback state.
         self._out_stream: Any = None
         self._pb_buffer = bytearray()
@@ -67,6 +68,7 @@ class SounddeviceAudioIO(AudioIO):
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._stopped.clear()
+        self._last_frame = self._loop.time()
 
         nch = self.capture_channels
         pick = self.capture_pick_channel
@@ -93,7 +95,14 @@ class SounddeviceAudioIO(AudioIO):
         self._in_stream.start()
         log.info("audio_started", capture_rate=self.capture_format.rate)
 
+    def silent_for(self) -> float | None:
+        if self._loop is None or self._last_frame is None:
+            return None
+        return self._loop.time() - self._last_frame
+
     def _enqueue(self, data: bytes) -> None:
+        if self._loop is not None:
+            self._last_frame = self._loop.time()
         try:
             self._queue.put_nowait(data)
         except asyncio.QueueFull:
@@ -109,6 +118,7 @@ class SounddeviceAudioIO(AudioIO):
 
     async def stop(self) -> None:
         self._stopped.set()
+        self._last_frame = None
         if self._in_stream is not None:
             self._in_stream.stop()
             self._in_stream.close()

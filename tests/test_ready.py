@@ -6,8 +6,10 @@ from typing import Any
 import pytest
 
 from voiceagent.app import App
-from voiceagent.audio import ready
+from voiceagent.audio import AudioFormat, ready
+from voiceagent.audio.mock import MockAudioIO
 from voiceagent.config import Settings
+from voiceagent.respeaker.mock import MockXvfHost
 
 
 def _settings(**respeaker: Any) -> Settings:
@@ -51,13 +53,102 @@ async def test_other_microphones_arent_waited_for(respeaker: dict[str, bool]) ->
     assert mic.asked == 0
 
 
+class Host(MockXvfHost):
+    def __init__(self, fail: bool = False) -> None:
+        super().__init__()
+        self.reboots = 0
+        self.fail = fail
+
+    async def reboot(self) -> None:
+        self.reboots += 1
+        if self.fail:
+            raise RuntimeError("no device")
+
+
+async def _ensure(host: Host, sends: Any, **more: Any) -> bool:
+    return await asyncio.wait_for(ready.ensure_microphone(
+        _settings(), asyncio.Event(), host, present=more.pop("present", Mic(True)), sends=sends,
+        every_s=0.01, pause_s=0.01, **more), 2)
+
+
+async def test_a_working_microphone_is_left_alone() -> None:
+    host = Host()
+    assert await _ensure(host, Mic(True)) is True
+    assert host.reboots == 0
+
+
+async def test_a_silent_microphone_is_restarted() -> None:
+    host = Host()
+    assert await _ensure(host, Mic(False, False, True), present=Mic(True, False, True)) is True
+    assert host.reboots == 2
+
+
+@pytest.mark.parametrize("fail", [False, True])
+async def test_gives_up_on_a_microphone_that_stays_silent(fail: bool) -> None:
+    host = Host(fail)
+    assert await _ensure(host, Mic(False)) is False
+    assert host.reboots == ready.RESTARTS
+
+
+async def test_restarts_nothing_when_it_cant_tell() -> None:
+    host = Host()
+
+    async def unknown() -> None:
+        return None
+
+    assert await _ensure(host, unknown) is False
+    assert host.reboots == 0
+
+
+class Quiet(MockAudioIO):
+    def __init__(self, silent: float | None) -> None:
+        super().__init__(AudioFormat(16000, 1), AudioFormat(24000, 1))
+        self.silent = silent
+
+    def silent_for(self) -> float | None:
+        return self.silent
+
+
+async def test_notices_when_the_sound_stops() -> None:
+    await asyncio.wait_for(
+        ready.watch_microphone(Quiet(11), present=Mic(True), every_s=0.01), 1)
+
+
+@pytest.mark.parametrize(("silent", "there"), [(1.0, True), (None, True), (99.0, False)])
+async def test_doesnt_give_up_on_sound_that_comes_or_an_unplugged_one(
+    silent: float | None, there: bool
+) -> None:
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(
+            ready.watch_microphone(Quiet(silent), present=Mic(there), every_s=0.01), 0.1)
+
+
+async def test_ends_with_an_error_so_that_systemd_starts_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def works(*_args: Any) -> bool:
+        return True
+
+    async def stops(_audio: Any) -> None:
+        await asyncio.sleep(0.05)
+
+    monkeypatch.setattr("voiceagent.app.ensure_microphone", works)
+    monkeypatch.setattr("voiceagent.app.watch_microphone", stops)
+    app = App(Settings(audio={"backend": "mock"}, wakeword={"engine": "mock"},
+                       respeaker={"simulate": True}))
+    with pytest.raises(SystemExit) as end:
+        await asyncio.wait_for(app.run(), 3)
+    assert end.value.code == 1
+
+
 async def test_shutdown_while_waiting_builds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     app = App(_settings())
 
-    async def wait(settings: Settings, stop: asyncio.Event) -> None:
+    async def wait(settings: Settings, stop: asyncio.Event, host: Any) -> bool:
         await stop.wait()
+        return False
 
-    monkeypatch.setattr("voiceagent.app.wait_for_microphone", wait)
+    monkeypatch.setattr("voiceagent.app.ensure_microphone", wait)
     monkeypatch.setattr(app, "_build_orchestrator", lambda: pytest.fail("built"))
     run = asyncio.create_task(app.run())
     await asyncio.sleep(0.05)
