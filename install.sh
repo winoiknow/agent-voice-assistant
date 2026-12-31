@@ -68,13 +68,16 @@ pip install --quiet --no-deps openwakeword
 say "Building the sendspin-cpp player (slow on an SBC — first build only)"
 bash scripts/build-sendspin-cpp.sh --no-deps --install
 
-# 4. Vendor the reSpeaker xvf_host control binary (aarch64 build).
+# 4. Vendor the reSpeaker xvf_host control binary (aarch64 build), at the version we tested
+#    with firmware 2.0.6.
+XVF_TOOLS="725f38464e73477a30aba9f5c220f1cfdc66d682"
 if [ "$arch" = "aarch64" ] && [ ! -x "vendor/xvf_host/xvf_host" ]; then
   say "Fetching xvf_host (reSpeaker rpi_64bit)"
   tmp="$(mktemp -d)"
-  git clone --quiet --depth 1 --filter=blob:none --sparse \
+  git clone --quiet --no-checkout --filter=blob:none --sparse \
     https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY.git "$tmp"
   git -C "$tmp" sparse-checkout set host_control/rpi_64bit >/dev/null
+  git -C "$tmp" -c advice.detachedHead=false checkout --quiet "$XVF_TOOLS"
   mkdir -p vendor/xvf_host
   cp -f "$tmp"/host_control/rpi_64bit/* vendor/xvf_host/
   chmod +x vendor/xvf_host/xvf_host vendor/xvf_host/xvf_i2c_dfu
