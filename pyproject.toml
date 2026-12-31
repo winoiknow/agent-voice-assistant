@@ -9,7 +9,7 @@ description = "Headless wake-word voice assistant for ARM64 SBCs, client of an O
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
-authors = [{ name = "Eric Alborn", email = "eric.alborn@anteon.group" }]
+authors = [{ name = "winoiknow" }]
 keywords = ["voice-assistant", "openai-realtime", "wakeword", "sbc", "respeaker"]
 
 # Phase 2 keeps the dependency surface minimal and hardware-free so the package

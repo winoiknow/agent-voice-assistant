@@ -105,7 +105,7 @@ class RealtimeConfig(_StrictModel):
     # LLM/tool loop (tools run in the agent, invisible to us) + TTS. Observed
     # tool-free turns already take ~25-30 s, and tool calls add a round-trip, so
     # the default is generous. 0 disables the watchdog. (A server-side progress/
-    # heartbeat event during the gap is the proper fix — see README.)
+    # heartbeat event during the gap is the proper fix, see docs/GUIDE.md.)
     turn_watchdog_s: float = 75.0
     # After a conversation closes, ignore wake detection for this long while the
     # mic keeps flowing — lets the XVF3800 AEC re-converge after music resumes so
