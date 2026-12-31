@@ -2,9 +2,9 @@
 # agent-voice-assistant installer.
 #   curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/install.sh | bash
 #
-# Installs system deps, the package + on-device extras, builds the sendspin-cpp
-# music player, the reSpeaker xvf_host control binary, a udev rule, runs the
-# config wizard, and registers a systemd user service. Idempotent — re-run to update.
+# Installs system deps, the package + on-device extras, the reSpeaker xvf_host
+# control binary and a udev rule, runs the config wizard, builds the sendspin-cpp
+# music player, and registers a systemd user service. Idempotent — re-run to update.
 set -euo pipefail
 
 REPO_URL="${VOICEAGENT_REPO:-https://github.com/winoiknow/agent-voice-assistant.git}"
@@ -62,11 +62,6 @@ python3 -m venv .venv
 pip install --quiet --upgrade pip
 pip install --quiet -e ".[audio,wakeword,realtime,media]"
 pip install --quiet --no-deps openwakeword
-
-# 3b. Build the sendspin-cpp player from source and install it to ~/.local/bin
-#     (build deps were installed in step 1, so skip the script's apt step).
-say "Building the sendspin-cpp player (slow on an SBC — first build only)"
-bash scripts/build-sendspin-cpp.sh --no-deps --install
 
 # 4. Vendor the reSpeaker xvf_host control binary (aarch64 build), at the version we tested
 #    with firmware 2.0.6.
@@ -145,7 +140,13 @@ else
     --ack-sound "$ACK_SOUND" < /dev/tty
 fi
 
-# 7. systemd user service (runs in the graphical session so it shares PulseAudio).
+# 7. Build the sendspin-cpp player from source and install it to ~/.local/bin
+#    (build deps were installed in step 1, so skip the script's apt step). After the
+#    wizard: a setup code works for 10 minutes, and this can take longer than that.
+say "Building the sendspin-cpp player (slow on an SBC — first build only)"
+bash scripts/build-sendspin-cpp.sh --no-deps --install
+
+# 8. systemd user service (runs in the graphical session so it shares PulseAudio).
 say "Installing systemd user service"
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR"
@@ -187,6 +188,6 @@ $(say "Installed — agent-voice-assistant @ $NEW_REV")
   Uninstall : bash $INSTALL_DIR/uninstall.sh   (add --purge to also remove config/state)
 
 Note: the service runs in your graphical login session (for PulseAudio access).
-For unattended boot, enable desktop auto-login, or 'loginctl enable-linger $USER'
+For unattended boot, enable desktop auto-login, or 'loginctl enable-linger $(id -un)'
 once PulseAudio/PipeWire is confirmed to start under a lingering session.
 EOF

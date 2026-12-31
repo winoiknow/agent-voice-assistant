@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Build the sendspin-cpp `basic_client` reference player from source.
 #
-# This is a standalone helper for evaluating the `cpp` sendspin provider — it is
-# intentionally NOT wired into install.sh yet (distribution path is still TBD).
+# install.sh runs this; it also works on its own.
 # It clones sendspin-cpp, installs the Linux build deps, compiles basic_client,
 # and prints (or installs) the resulting binary so you can point
 # media.sendspin.binary at it.
@@ -25,7 +24,7 @@ while [[ $# -gt 0 ]]; do
     --ref) REF="$2"; shift 2 ;;
     --no-deps) INSTALL_DEPS=0; shift ;;
     --install) INSTALL_BIN=1; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done

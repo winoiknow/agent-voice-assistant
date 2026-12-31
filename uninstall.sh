@@ -4,9 +4,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/main/uninstall.sh | bash -s -- --yes
 #
 # Removes the systemd user service, the PulseAudio default-sink pin, the udev rule,
-# and the install directory (repo + venv). Your config/secrets and runtime state are
-# KEPT unless you pass --purge. System apt packages (git, chrony, …) are left alone —
-# other things may depend on them.
+# the music player, and the install directory (repo + venv). Your config/secrets, the
+# player's pairing and runtime state are KEPT unless you pass --purge. System apt
+# packages (git, chrony, …) are left alone — other things may depend on them.
 set -euo pipefail
 
 INSTALL_DIR="${VOICEAGENT_DIR:-$HOME/agent-voice-assistant}"
@@ -16,6 +16,8 @@ UNIT="$HOME/.config/systemd/user/voiceagent.service"
 PULSE_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/pulse/default.pa"
 UDEV_RULE="/etc/udev/rules.d/99-respeaker-xvf3800.rules"
 PULSE_MARKER="# voiceagent-managed"
+PLAYER_LINK="$HOME/.local/bin/sendspin-cpp"
+PLAYER_IDENTITY="$HOME/.sendspin.json"
 
 say() { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m WARN:\033[0m %s\n' "$*"; }
@@ -31,8 +33,8 @@ for a in "$@"; do
 done
 
 if [ "$ASSUME_YES" != 1 ]; then
-  printf 'Remove the voiceagent service, PulseAudio pin, udev rule, and %s?' "$INSTALL_DIR"
-  [ "$PURGE" = 1 ] && printf '\n(--purge: ALSO delete config, secrets, and state)'
+  printf 'Remove the voiceagent service, PulseAudio pin, udev rule, music player, and %s?' "$INSTALL_DIR"
+  [ "$PURGE" = 1 ] && printf '\n(--purge: ALSO delete config, secrets, player pairing, and state)'
   printf ' [y/N] '
   read -r reply < /dev/tty || reply=""
   case "$reply" in
@@ -75,12 +77,24 @@ if [ -d "$INSTALL_DIR" ]; then
   rm -rf "$INSTALL_DIR"
 fi
 
-# 5. Config / secrets / state — kept by default, removed only with --purge.
+# 5. The music player we built: only a link that points at our own build, and the build folders.
+case "$(readlink "$PLAYER_LINK" 2>/dev/null || true)" in
+  "$HOME"/.cache/sendspin-cpp*) rm -f "$PLAYER_LINK" ;;
+esac
+for d in "$HOME/.cache/sendspin-cpp" "$HOME"/.cache/sendspin-cpp-*; do
+  if [ -d "$d" ]; then
+    say "Removing $d"
+    rm -rf "$d"
+  fi
+done
+
+# 6. Config / secrets / state — kept by default, removed only with --purge.
 if [ "$PURGE" = 1 ]; then
-  say "Purging config, secrets, and state"
+  say "Purging config, secrets, player pairing, and state"
   rm -rf "$CONFIG_DIR" "$STATE_DIR"
+  rm -f "$PLAYER_IDENTITY"
 else
-  warn "Kept config/secrets at $CONFIG_DIR and state at $STATE_DIR (use --purge to remove)."
+  warn "Kept config/secrets at $CONFIG_DIR, state at $STATE_DIR, and the player's pairing in $PLAYER_IDENTITY (use --purge to remove)."
 fi
 
 cat <<EOF

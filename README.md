@@ -19,7 +19,9 @@ curl -fsSL https://raw.githubusercontent.com/winoiknow/agent-voice-assistant/mai
 The wizard asks for a setup code from the
 [enCadence console](#connecting-with-a-setup-code) or your speech2speech URL/API key, the wake word (defaults to the
 bundled **`Belvedere`** model), and optional Music Assistant / Home Assistant
-control. Secrets go to `~/.config/voiceagent/secrets.env` (mode 600), never into
+control. Make the setup code when the wizard asks for it, a few minutes in, because it works for
+10 minutes. The music player is built after that, which is slow on a small board but needs no more
+answers. Secrets go to `~/.config/voiceagent/secrets.env` (mode 600), never into
 `config.yaml`. Manage it with:
 
 ```bash
@@ -127,13 +129,13 @@ after updating to confirm and print the resolved values. Config is strict (an un
 key is an error), so if a future release ever *renames* a key, `check-config` points
 right at it.
 
-**Uninstall** — removes the systemd service, the PulseAudio pin, and the udev rule,
-then deletes the install dir. Your config/secrets and state are kept unless you add
-`--purge`; system packages (git, chrony, …) are left alone:
+**Uninstall** — removes the systemd service, the PulseAudio pin, the udev rule, and the
+music player, then deletes the install dir. Your config/secrets, the player's pairing, and state are
+kept unless you add `--purge`; system packages (git, chrony, …) are left alone:
 
 ```bash
 bash ~/agent-voice-assistant/uninstall.sh            # keep config + state
-bash ~/agent-voice-assistant/uninstall.sh --purge    # remove config, secrets, state too
+bash ~/agent-voice-assistant/uninstall.sh --purge    # remove config, secrets, pairing, state too
 ```
 
 ## Develop without hardware
