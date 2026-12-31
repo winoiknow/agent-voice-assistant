@@ -181,12 +181,16 @@ class MediaController:
                 self._paused = True
                 log.info("music_paused", entity=self._entity)
             else:  # duck: lower the player volume up front; restore it on close.
-                saved = await self._ha.get_volume(self._entity)
+                saved: float | None = await self._ha.get_volume(self._entity)
+                if saved is None:
+                    # Unknown volume, or no such player: we couldn't restore it afterwards.
+                    log.warning("music_duck_no_volume", entity=self._entity)
+                    return
                 # If the player is already at/below the duck level (e.g. muted at
                 # 0.0), there's nothing to duck — and "restoring" a ~0 level on
                 # close would just keep it silent, a self-sustaining mute trap
                 # across turns. Leave it untouched.
-                if saved is not None and saved <= self._media.duck_level:
+                if saved <= self._media.duck_level:
                     log.info("music_duck_skipped", entity=self._entity,
                              was=saved, duck=self._media.duck_level)
                     return

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import structlog
 
 from voiceagent.audio.mock import MockAudioIO
 from voiceagent.audio.types import AudioFormat
@@ -15,7 +16,7 @@ from voiceagent.media import controller as controller_mod
 
 
 class FakeHA:
-    def __init__(self, playing: bool = True, volume: float = 0.8) -> None:
+    def __init__(self, playing: bool = True, volume: float | None = 0.8) -> None:
         self.playing = playing
         self.volume = volume
         self.calls: list[tuple[str, Any]] = []
@@ -31,7 +32,7 @@ class FakeHA:
         self.calls.append(("play", entity))
         self.playing = True
 
-    async def get_volume(self, entity: str) -> float:
+    async def get_volume(self, entity: str) -> float | None:
         return self.volume
 
     async def set_volume(self, entity: str, level: float) -> None:
@@ -92,6 +93,20 @@ async def test_duck_preducks_when_idle_so_mid_turn_music_is_ducked() -> None:
     await mc.on_turn_end()
     assert ha.calls[-1] == ("volume", 0.9)  # restored on close
     await mc.stop()
+
+
+async def test_an_unknown_volume_is_left_alone() -> None:
+    # e.g. the entity was renamed in Home Assistant, or the player is off
+    ha = FakeHA(volume=None)
+    mc = _controller(_settings(), ha)
+    with structlog.testing.capture_logs() as logs:
+        await mc.start()
+        await mc.on_turn_start()
+        await mc.on_turn_end()
+        await mc.stop()
+    assert ha.calls == []
+    events = [entry["event"] for entry in logs]
+    assert "music_duck_no_volume" in events and "music_duck_pause_failed" not in events
 
 
 async def test_unduck_honors_agent_volume_change_mid_turn() -> None:
