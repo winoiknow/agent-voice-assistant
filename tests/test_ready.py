@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -193,3 +194,27 @@ async def test_stops_while_waiting_for_the_microphone(
     await asyncio.sleep(0.05)
     app.request_shutdown(reason="test")
     await asyncio.wait_for(run, 1)
+
+
+@pytest.mark.parametrize(("script", "expected"), [
+    # Sound keeps coming faster than we read it, also while we stop the recording.
+    ("import sys\nwhile True: sys.stdout.buffer.write(bytes(1 << 20))", True),
+    ("import time\ntime.sleep(60)", False),
+    ("", False),
+])
+async def test_the_check_ends_whatever_the_recorder_does(
+    monkeypatch: pytest.MonkeyPatch, script: str, expected: bool
+) -> None:
+    start = asyncio.create_subprocess_exec
+
+    async def record(*_args: str, **pipes: Any) -> Any:
+        return await start(sys.executable, "-c", script, **pipes)
+
+    async def source() -> str:
+        return "XVF3800"
+
+    monkeypatch.setattr(ready.shutil, "which", lambda name: name)
+    monkeypatch.setattr(ready, "_source", source)
+    monkeypatch.setattr(ready, "_PROBE_S", 2.0)
+    monkeypatch.setattr(ready.asyncio, "create_subprocess_exec", record)
+    assert await asyncio.wait_for(ready.microphone_sends(), 8) is expected

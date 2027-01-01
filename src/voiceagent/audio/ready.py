@@ -86,7 +86,8 @@ async def microphone_sends() -> bool | None:
     finally:
         if proc.returncode is None:
             proc.kill()
-        await proc.wait()
+        # Not wait(): that never returns while sound we haven't read is left.
+        await proc.communicate()
     return True
 
 
