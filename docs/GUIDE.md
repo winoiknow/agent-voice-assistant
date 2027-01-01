@@ -2,6 +2,19 @@
 
 How the speaker works, and every setting. To set one up, start with the [README](../README.md).
 
+## How it starts
+
+1. The microphone's chip restarts, once after each boot.
+2. The music player starts. The speaker waits up to 30 seconds for Music Assistant to connect to it
+   (`music_player_connected`, or `music_player_not_connected`: then it goes on without music).
+3. It looks for the microphone for up to 30 seconds and checks that sound arrives. If not, it restarts the chip and
+   looks again, up to three times.
+4. It opens the microphone. When sound arrives, it logs `ready`, plays `assets/ready.wav`, and shows a **rainbow** for
+   three seconds. From then on it listens for its wake word.
+
+It does that after every restart of the assistant, also at night. To turn off the jingle, set
+`feedback.ready_sound: null`.
+
 ## How a turn works (wake → reply)
 
 1. **Wake word** fires → LED ring shows a **pulsing-blue "connecting"** cue and any
@@ -243,7 +256,7 @@ Events worth grepping when something looks wrong:
 | `music_ducked` / `music_unducked` | Player attenuated at engage / restored at close (`to=`, `agent_changed=` — kept the agent's mid-turn volume change instead of restoring). |
 | `tool_call` (`name=…`)      | An agent tool call s2s forwarded (most run invisibly in the agent). |
 | `warm_connection_ready` / `realtime_using_warm_connection` | Warm s2s connection armed / reused for a wake. |
-| `heartbeat`                 | Periodic metrics snapshot (mirrors `metrics.json`).               |
+| `heartbeat`                 | Periodic metrics snapshot (mirrors `metrics.json`). `peaks` has the loudest sound and the best wake score since the last one. |
 
 A quick sanity sweep after a session:
 

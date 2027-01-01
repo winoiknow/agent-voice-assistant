@@ -69,7 +69,7 @@ class Host(MockXvfHost):
 async def _ensure(host: Host, sends: Any, **more: Any) -> bool:
     return await asyncio.wait_for(ready.ensure_microphone(
         _settings(), asyncio.Event(), host, present=more.pop("present", Mic(True)), sends=sends,
-        first_start=more.pop("first_start", lambda: False), every_s=0.01, pause_s=0.01, **more), 2)
+        every_s=0.01, pause_s=0.01, **more), 2)
 
 
 async def test_a_working_microphone_is_left_alone() -> None:
@@ -107,7 +107,8 @@ async def test_restarts_the_microphone_once_after_each_boot(
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     host = Host()
     for _ in range(2):
-        assert await _ensure(host, Mic(True), first_start=ready.first_start_since_boot) is True
+        await ready.restart_after_boot(
+            _settings(), asyncio.Event(), host, present=Mic(True), every_s=0.01, pause_s=0.01)
     assert host.reboots == 1
 
 
@@ -144,6 +145,7 @@ async def test_ends_with_an_error_so_that_systemd_starts_it_again(
         await asyncio.sleep(0.05)
 
     monkeypatch.setattr("voiceagent.app.ensure_microphone", works)
+    monkeypatch.setattr("voiceagent.media.controller.MediaController.wait_for_player", works)
     monkeypatch.setattr("voiceagent.app.watch_microphone", stops)
     restarted: list[Any] = []
 
@@ -171,15 +173,22 @@ async def test_ends_with_an_error_so_that_systemd_starts_it_again(
     assert len(restarted) == 1 and len(timers) == 1
 
 
-async def test_shutdown_while_waiting_builds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = App(_settings())
-
-    async def wait(settings: Settings, stop: asyncio.Event, host: Any) -> bool:
+@pytest.mark.parametrize("step", ["restart_after_boot", "ensure_microphone"])
+async def test_stops_while_waiting_for_the_microphone(
+    monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    async def wait(_settings: Settings, stop: asyncio.Event, _host: Any) -> bool:
         await stop.wait()
         return False
 
-    monkeypatch.setattr("voiceagent.app.ensure_microphone", wait)
-    monkeypatch.setattr(app, "_build_orchestrator", lambda: pytest.fail("built"))
+    async def nothing(*_args: Any) -> None:
+        return None
+
+    monkeypatch.setattr("voiceagent.app.restart_after_boot", nothing)
+    monkeypatch.setattr(f"voiceagent.app.{step}", wait)
+    monkeypatch.setattr(MockAudioIO, "start", lambda _self: pytest.fail("opened"))
+    app = App(Settings(audio={"backend": "mock"}, wakeword={"engine": "mock"},
+                       respeaker={"simulate": True}))
     run = asyncio.create_task(app.run())
     await asyncio.sleep(0.05)
     app.request_shutdown(reason="test")

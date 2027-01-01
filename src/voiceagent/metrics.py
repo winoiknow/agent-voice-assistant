@@ -59,6 +59,7 @@ class Metrics:
         self._start = time.monotonic()
         self._counters: dict[str, int] = defaultdict(int)
         self._gauges: dict[str, object] = {}
+        self._peaks: dict[str, float] = {}
         self._latencies: dict[str, _Latency] = defaultdict(_Latency)
 
     def incr(self, name: str, n: int = 1) -> None:
@@ -66,6 +67,13 @@ class Metrics:
 
     def gauge(self, name: str, value: object) -> None:
         self._gauges[name] = value
+
+    def peak(self, name: str, value: float) -> None:
+        """Keep the highest value until the next heartbeat."""
+        self._peaks[name] = max(value, self._peaks.get(name, value))
+
+    def clear_peaks(self) -> None:
+        self._peaks.clear()
 
     def observe(self, name: str, seconds: float) -> None:
         self._latencies[name].observe(seconds)
@@ -75,6 +83,7 @@ class Metrics:
             "uptime_s": round(time.monotonic() - self._start, 1),
             "counters": dict(self._counters),
             "gauges": dict(self._gauges),
+            "peaks": {k: round(v, 3) for k, v in self._peaks.items()},
             "latency": {k: v.snapshot() for k, v in self._latencies.items()},
         }
 
@@ -115,6 +124,7 @@ class MetricsReporter:
 
     def emit(self) -> None:
         snap = self.metrics.snapshot()
+        self.metrics.clear_peaks()
         if self.cfg.heartbeat_interval_s > 0:
             log.info("heartbeat", **snap)
         if self.cfg.metrics_file:

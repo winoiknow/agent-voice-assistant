@@ -92,6 +92,9 @@ class PrerollBuffer:
 class WakeDetector(ABC):
     """Feed PCM frames; get a WakeEvent when the wake word fires."""
 
+    # The latest score, for detectors that have one. For the heartbeat.
+    last_score: float | None = None
+
     @abstractmethod
     def process(self, frame: bytes) -> WakeEvent | None:
         """Process one int16-mono frame. Returns an event on detection, else None."""

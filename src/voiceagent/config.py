@@ -317,8 +317,15 @@ class ArbitrationConfig(_StrictModel):
     peer_timeout_s: float = Field(default=15.0, gt=0)
 
 
+def _bundled_sound(name: str) -> str | None:
+    path = Path(__file__).resolve().parents[2] / "assets" / name
+    return str(path) if path.is_file() else None
+
+
 class FeedbackConfig(_StrictModel):
     error_sound: str | None = None
+    # Played with rainbow lights once the microphone works after a start. null turns it off.
+    ready_sound: str | None = Field(default_factory=lambda: _bundled_sound("ready.wav"))
     led: LedConfig = Field(default_factory=LedConfig)
 
 

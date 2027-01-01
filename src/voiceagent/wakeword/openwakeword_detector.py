@@ -89,6 +89,7 @@ class OpenWakeWordDetector(WakeDetector):
             scores: dict[str, float] = self._model.predict(arr)
             best_model, best_score = max(scores.items(), key=lambda kv: kv[1], default=("", 0.0))
             score = float(best_score)  # openWakeWord returns np.float32
+            self.last_score = score
             if score >= self.threshold:
                 self._cooldown = self.cooldown_samples
                 event = WakeEvent(

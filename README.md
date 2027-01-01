@@ -72,6 +72,7 @@ Say the wake word. The lights show what it's doing:
 |---|---|
 | Pulsing blue | It's connecting or thinking |
 | Green | It's listening. Speak now |
+| Rainbow, with a jingle | It has started and is ready for its wake word |
 
 To stop, say "goodbye" or stay quiet.
 

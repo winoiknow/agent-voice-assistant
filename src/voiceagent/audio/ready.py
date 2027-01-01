@@ -27,7 +27,7 @@ from voiceagent.respeaker.base import XvfHost
 log = get_logger("audio.ready")
 
 MICROPHONE = "XVF3800"
-WAIT_S = 60.0
+WAIT_S = 30.0
 RESTARTS = 3
 # The chip needs a moment to leave the bus, before waiting for it makes sense.
 RESTART_PAUSE_S = 4.0
@@ -155,6 +155,30 @@ async def restart_chip(host: XvfHost) -> None:
         log.warning("microphone_restart_failed", error=str(exc) or type(exc).__name__)
 
 
+async def restart_after_boot(
+    settings: Settings,
+    stop: asyncio.Event,
+    host: XvfHost,
+    *,
+    present: Callable[[], Awaitable[bool]] = microphone_present,
+    first_start: Callable[[], bool] = first_start_since_boot,
+    wait_s: float = WAIT_S,
+    every_s: float = 1.0,
+    pause_s: float = RESTART_PAUSE_S,
+) -> None:
+    """Restarts the microphone's chip once after each boot.
+
+    Before the music player starts: the chip also carries the speaker.
+    """
+    if not await wait_for_microphone(
+        settings, stop, present=present, wait_s=wait_s, every_s=every_s
+    ) or not first_start():
+        return
+    log.info("microphone_restarting", reason="first start since boot")
+    await restart_chip(host)
+    await _pause(stop, pause_s)
+
+
 async def ensure_microphone(
     settings: Settings,
     stop: asyncio.Event,
@@ -162,7 +186,6 @@ async def ensure_microphone(
     *,
     present: Callable[[], Awaitable[bool]] = microphone_present,
     sends: Callable[[], Awaitable[bool | None]] = microphone_sends,
-    first_start: Callable[[], bool] = first_start_since_boot,
     wait_s: float = WAIT_S,
     every_s: float = 1.0,
     pause_s: float = RESTART_PAUSE_S,
@@ -171,15 +194,6 @@ async def ensure_microphone(
 
     Returns whether sound certainly arrives.
     """
-    if not await wait_for_microphone(
-        settings, stop, present=present, wait_s=wait_s, every_s=every_s
-    ):
-        return False
-    if first_start():
-        log.info("microphone_restarting", reason="first start since boot")
-        await restart_chip(host)
-        if await _pause(stop, pause_s):
-            return False
     for restarts in range(RESTARTS + 1):
         if not await wait_for_microphone(
             settings, stop, present=present, wait_s=wait_s, every_s=every_s
@@ -221,4 +235,10 @@ async def watch_microphone(
             return
 
 
-__all__ = ["ensure_microphone", "restart_chip", "wait_for_microphone", "watch_microphone"]
+__all__ = [
+    "ensure_microphone",
+    "restart_after_boot",
+    "restart_chip",
+    "wait_for_microphone",
+    "watch_microphone",
+]

@@ -32,6 +32,8 @@ _STARTUP_POLL_TRIES = 30
 # After a power cut, Home Assistant and Music Assistant start too, and take longer than a board.
 _STARTUP_SLOW_INTERVAL_S = 10.0
 _STARTUP_SLOW_TRIES = 120
+# How long the start waits for Music Assistant to connect, before it goes on without.
+PLAYER_WAIT_S = 30.0
 
 
 class MediaController:
@@ -88,6 +90,29 @@ class MediaController:
             # The player boots at volume 0.0 (silent) on every reconnect; restore a
             # usable level in the background once it comes up.
             self._startup_task = asyncio.create_task(self._restore_startup_volume())
+
+    async def wait_for_player(
+        self, stop: asyncio.Event, *, wait_s: float = PLAYER_WAIT_S, every_s: float = 0.5
+    ) -> bool:
+        """Whether the music player runs and has a connection, waiting a while for it.
+
+        The assistant also works without music, so nobody has to treat this as an error.
+        """
+        if self._daemon is None:
+            return False
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        while not self._daemon.is_connected():
+            waited = loop.time() - started
+            if waited >= wait_s or not self._daemon.is_running():
+                log.warning("music_player_not_connected", running=self._daemon.is_running(),
+                            waited_s=round(waited, 1))
+                return False
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), every_s)
+                return False
+        log.info("music_player_connected", waited_s=round(loop.time() - started, 1))
+        return True
 
     async def stop(self) -> None:
         if self._startup_task is not None:

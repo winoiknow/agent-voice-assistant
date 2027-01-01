@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from voiceagent.audio.base import AudioIO
@@ -25,11 +25,15 @@ from voiceagent.metrics import Metrics, MetricsReporter
 from voiceagent.orchestrator.closer import is_closer
 from voiceagent.realtime.session import EventCallback, RealtimeSession
 from voiceagent.respeaker.led import LedController, LedState
-from voiceagent.wakeword.base import WakeDetector, WakeEvent
+from voiceagent.wakeword.base import WakeDetector, WakeEvent, frame_rms
 
 log = get_logger("orchestrator")
 
 _SENTINEL = object()
+
+# How long we wait for sound after opening the microphone, and how long the ready lights stay on.
+SOUND_WAIT_S = 30.0
+READY_S = 3.0
 # How long a wake will wait for the warm connection before falling back to an
 # inline connect. Normally the connection is already warm so acquire is instant;
 # this only bounds the rare mid-re-warm (rapid re-wake) case.
@@ -69,7 +73,9 @@ class Orchestrator:
         certificate: Any = None,
         arbitrator: Any = None,
         metrics: Metrics | None = None,
+        before_listening: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
+        self._before_listening = before_listening
         self.settings = settings
         self.audio = audio_io
         self.wake = wake_detector
@@ -109,7 +115,13 @@ class Orchestrator:
                 await self._arbitrator.start()
         await self._reporter.start()
         try:
+            if self._before_listening is not None:
+                await self._before_listening()
+            if self._shutdown.is_set():
+                return
             async with self.audio:
+                if self.settings.audio.backend != "mock" and await self._sound_arrives():
+                    await self._announce_ready()
                 await self._set_state(LedState.IDLE)
                 log.info("orchestrator_ready", device=self.settings.device.name)
                 while not self._shutdown.is_set():
@@ -138,6 +150,40 @@ class Orchestrator:
                     await self._conn_manager.stop()
             if self.media is not None:
                 await self.media.stop()
+
+    async def _sound_arrives(self) -> bool:
+        """Whether the microphone we just opened delivers half a second that isn't all zeros."""
+
+        async def listen() -> bool:
+            heard = 0
+            async for frame in self.audio.capture_stream():
+                if self._shutdown.is_set():
+                    return False
+                if frame_rms(frame) > 0:
+                    heard += len(frame)
+                if heard >= self.settings.audio.capture_rate:  # two bytes a sample
+                    return True
+            return False
+
+        try:
+            return await asyncio.wait_for(listen(), SOUND_WAIT_S)
+        except TimeoutError:
+            log.warning("no_sound_from_microphone", waited_s=SOUND_WAIT_S)
+            return False
+
+    async def _announce_ready(self) -> None:
+        """Shows and plays that the assistant can be used from now on."""
+        log.info("ready")
+        await self._set_state(LedState.READY)
+        sound = self.settings.feedback.ready_sound
+        shown = asyncio.create_task(asyncio.sleep(READY_S))
+        if sound:
+            try:
+                await self.audio.play_wav(sound)
+            except Exception as exc:
+                log.warning("ready_sound_failed", error=str(exc))
+        await shown
+        self.audio.drain_capture()
 
     async def _post_close_settle(self) -> None:
         """Drain the mic (no wake detection) so AEC re-converges after music resume."""
@@ -178,6 +224,10 @@ class Orchestrator:
             if self._shutdown.is_set():
                 return None
             event = self.wake.process(frame)
+            # Tells a deaf microphone from a wake word that just wasn't recognized.
+            self.metrics.peak("microphone_level", frame_rms(frame))
+            if self.wake.last_score is not None:
+                self.metrics.peak("wake_score", self.wake.last_score)
             if event is not None:
                 log.info("wake_detected", model=event.model, score=round(event.score, 3))
                 self.metrics.incr("wakes_detected")
