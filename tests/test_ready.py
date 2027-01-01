@@ -169,7 +169,9 @@ async def test_ends_with_an_error_so_that_systemd_starts_it_again(
     app = App(Settings(audio={"backend": "mock"}, wakeword={"engine": "mock"},
                        respeaker={"simulate": True}))
     with pytest.raises(SystemExit) as end:
-        await asyncio.wait_for(app.run(), 3)
+        # Not wait_for(): on Python 3.11 that runs it in a task, and SystemExit then ends the loop.
+        async with asyncio.timeout(3):
+            await app.run()
     assert end.value.code == 1
     assert len(restarted) == 1 and len(timers) == 1
 
