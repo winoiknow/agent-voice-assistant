@@ -44,7 +44,7 @@ class XvfHost(ABC):
         ...
 
     async def apply_tuning(self, tuning: dict[str, list[float]], *, save: bool = False) -> None:
-        """Apply a name->values map of DSP params at startup."""
+        """Apply a name->values map of DSP params, for ``voiceagent respeaker-tune``."""
         for name, values in tuning.items():
             await self.set_param(name, values)
         if save and tuning:

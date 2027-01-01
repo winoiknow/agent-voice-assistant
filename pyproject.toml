@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "voiceagent"
-version = "1.0.0"
+version = "1.0.1"
 description = "Headless wake-word voice assistant for ARM64 SBCs, client of an OpenAI-Realtime-compatible speech2speech server."
 readme = "README.md"
 requires-python = ">=3.11"

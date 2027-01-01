@@ -196,9 +196,10 @@ class RespeakerConfig(_StrictModel):
     simulate: bool = False
     xvf_host_path: str = "xvf_host"
     transport: Literal["usb", "i2c"] = "usb"
-    # Raw xvf_host parameter name -> argument values, applied at startup.
+    # Raw xvf_host parameter name -> argument values, applied at every start.
     # e.g. {"AUDIO_MGR_MIC_GAIN": [10], "PP_AGCGAIN": [1]}
     tuning: dict[str, list[float]] = Field(default_factory=dict)
+    # Only for `voiceagent respeaker-tune`. Not needed, and it has broken some microphones.
     save_to_flash: bool = False
 
 

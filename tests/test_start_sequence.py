@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from voiceagent.app import App
 from voiceagent.audio import AudioFormat
 from voiceagent.audio.mock import MockAudioIO
 from voiceagent.config import Settings
@@ -146,3 +147,55 @@ def test_finds_the_players_connection(
     (tmp_path / "42" / "net" / "tcp").write_text(f"header\n{row}\n")
     assert has_connection(42, tmp_path) is expected
     assert has_connection(43, tmp_path) is False
+
+
+class PickyHost(MockXvfHost):
+    async def set_param(self, name: str, values: Any) -> None:
+        if name == "WRONG_NAME":
+            raise RuntimeError("Command WRONG_NAME does not exist.")
+        await super().set_param(name, values)
+
+
+async def _tuned(monkeypatch: pytest.MonkeyPatch, **respeaker: Any) -> PickyHost:
+    host = PickyHost()
+    opened: list[list[Any]] = []
+
+    async def works(*_args: Any) -> bool:
+        return True
+
+    async def start(_self: MockAudioIO) -> None:
+        opened.append([command for command in host.commands if command[0] == "set"])
+
+    monkeypatch.setattr("voiceagent.app.ensure_microphone", works)
+    monkeypatch.setattr("voiceagent.app.create_xvf_host", lambda _cfg: host)
+    monkeypatch.setattr(MockAudioIO, "start", start)
+    app = App(Settings(audio={"backend": "mock"}, wakeword={"engine": "mock"},
+                       media={"sendspin": {"enabled": False}},
+                       respeaker={"simulate": True, **respeaker}))
+    run = asyncio.create_task(app.run())
+    await asyncio.sleep(0.05)
+    app.request_shutdown(reason="test")
+    await asyncio.wait_for(run, 2)
+    assert len(opened) == 1
+    assert opened[0] == [command for command in host.commands if command[0] == "set"]
+    return host
+
+
+async def test_applies_the_microphone_settings_before_listening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tuning = {"AUDIO_MGR_MIC_GAIN": [80], "WRONG_NAME": [1], "PP_AGCMAXGAIN": [32]}
+    host = await _tuned(monkeypatch, tuning=tuning, save_to_flash=True)
+    assert host.params == {"AUDIO_MGR_MIC_GAIN": [80], "PP_AGCMAXGAIN": [32]}
+    assert host.saved == 0
+
+
+async def test_changes_no_microphone_settings_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (await _tuned(monkeypatch)).params == {}
+
+
+async def test_changes_no_microphone_settings_when_turned_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = await _tuned(monkeypatch, enabled=False, tuning={"AUDIO_MGR_MIC_GAIN": [80]})
+    assert host.params == {}
