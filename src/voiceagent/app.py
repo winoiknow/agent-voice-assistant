@@ -125,11 +125,35 @@ class App:
         """Music player first, then the microphone. The orchestrator then opens it."""
         assert self._media is not None
         await self._media.wait_for_player(self._stop)
-        if await ensure_microphone(
-            self.settings, self._stop, create_xvf_host(self.settings.respeaker)
-        ):
+        sends = await ensure_microphone(
+            self.settings, self._stop, create_xvf_host(self.settings.respeaker))
+        if not self._stop.is_set():
+            await self._apply_tuning()
+        if sends:
             # Only when it works now: otherwise we would restart over and over.
             self._watcher = asyncio.create_task(self._watch())
+
+    async def _apply_tuning(self) -> None:
+        """Set the configured microphone parameters, which the chip forgets when it restarts.
+
+        We never save them in the microphone here: that isn't needed, and has broken some.
+        """
+        cfg = self.settings.respeaker
+        if not cfg.enabled or not cfg.tuning:
+            return
+        host = create_xvf_host(cfg)
+        applied = []
+        for name, values in cfg.tuning.items():
+            try:
+                await asyncio.wait_for(host.set_param(name, values), 5.0)
+            except Exception as exc:
+                # A wrong name or value shouldn't keep the speaker from working.
+                log.warning("microphone_setting_failed", name=name,
+                            error=str(exc) or type(exc).__name__)
+            else:
+                applied.append(name)
+        if applied:
+            log.info("microphone_settings_applied", names=applied)
 
     async def _watch(self) -> None:
         assert self._audio is not None

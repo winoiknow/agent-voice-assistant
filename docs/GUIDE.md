@@ -180,7 +180,7 @@ systemctl --user start voiceagent
 which you can write the firmware again. More is in [Seeed's guide](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/xmos_firmwares/dfu_guide.md).
 
 Don't use `xvf_host SAVE_CONFIGURATION` or `respeaker.save_to_flash: true`: some people's microphones no longer started after saving
-settings. The assistant works without it. Settings that `voiceagent respeaker-tune` applies then last until the chip restarts.
+settings. The speaker works without it, because it applies `respeaker.tuning` at every start.
 
 ## Operation & troubleshooting
 
@@ -366,7 +366,7 @@ and `respeaker.simulate: true`, so they work on a laptop too.
 | `voiceagent enroll [server] [code]` | Connect with a setup code from the enCadence console. |
 | `voiceagent audio-test` | Capture → playback → wake cue → duck demo. |
 | `voiceagent led-test [state]` | Drive the LED ring (a state, or cycle all). |
-| `voiceagent respeaker-tune` | Apply the configured XVF3800 DSP tuning and read it back. |
+| `voiceagent respeaker-tune` | Apply the configured XVF3800 DSP tuning and read it back, without restarting the assistant. It also applies them at every start (`microphone_settings_applied`, or `microphone_setting_failed` for a wrong one). |
 | `voiceagent wake-test [-s N]` | Listen for the wake word and print detections + latency. |
 | `voiceagent realtime-test [-s N]` | One full conversation against the s2s server. |
 | `voiceagent media-test [-s N]` | Run the sendspin-cpp player for Music Assistant discovery. |

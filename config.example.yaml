@@ -90,8 +90,8 @@ respeaker:
   simulate: false            # true = in-memory mock (dev/CI, no hardware)
   xvf_host_path: xvf_host    # installer vendors the prebuilt binary
   transport: usb             # usb | i2c
-  save_to_flash: false
-  tuning: {}                 # raw xvf_host params applied at startup, e.g.:
+  save_to_flash: false       # leave this off, see "Microphone firmware" in docs/GUIDE.md
+  tuning: {}                 # raw xvf_host params applied at every start, e.g.:
                              #   AUDIO_MGR_MIC_GAIN: [10]
                              #   PP_AGCGAIN: [1]
 
