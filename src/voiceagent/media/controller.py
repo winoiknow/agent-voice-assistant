@@ -29,6 +29,11 @@ HaClientFactory = Callable[[HomeAssistantConfig], Any]
 # startup volume. The player advertises at 0.0 on connect; ~60 s covers reconnect.
 _STARTUP_POLL_INTERVAL_S = 2.0
 _STARTUP_POLL_TRIES = 30
+# After a power cut, Home Assistant and Music Assistant start too, and take longer than a board.
+_STARTUP_SLOW_INTERVAL_S = 10.0
+_STARTUP_SLOW_TRIES = 120
+# How long the start waits for Music Assistant to connect, before it goes on without.
+PLAYER_WAIT_S = 30.0
 
 
 class MediaController:
@@ -86,6 +91,29 @@ class MediaController:
             # usable level in the background once it comes up.
             self._startup_task = asyncio.create_task(self._restore_startup_volume())
 
+    async def wait_for_player(
+        self, stop: asyncio.Event, *, wait_s: float = PLAYER_WAIT_S, every_s: float = 0.5
+    ) -> bool:
+        """Whether the music player runs and has a connection, waiting a while for it.
+
+        The assistant also works without music, so nobody has to treat this as an error.
+        """
+        if self._daemon is None:
+            return False
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        while not self._daemon.is_connected():
+            waited = loop.time() - started
+            if waited >= wait_s or not self._daemon.is_running():
+                log.warning("music_player_not_connected", running=self._daemon.is_running(),
+                            waited_s=round(waited, 1))
+                return False
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), every_s)
+                return False
+        log.info("music_player_connected", waited_s=round(loop.time() - started, 1))
+        return True
+
     async def stop(self) -> None:
         if self._startup_task is not None:
             self._startup_task.cancel()
@@ -129,8 +157,10 @@ class MediaController:
         if self._ha is None or not self._entity:
             return
         try:
-            for _ in range(_STARTUP_POLL_TRIES):
-                await asyncio.sleep(_STARTUP_POLL_INTERVAL_S)
+            for n in range(_STARTUP_POLL_TRIES + _STARTUP_SLOW_TRIES):
+                await asyncio.sleep(
+                    _STARTUP_POLL_INTERVAL_S if n < _STARTUP_POLL_TRIES
+                    else _STARTUP_SLOW_INTERVAL_S)
                 try:
                     cur = await self._ha.get_volume(self._entity)
                 except Exception:

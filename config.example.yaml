@@ -138,6 +138,7 @@ media:
 # ── device feedback (audio earcon + LED ring) ──────────────────────────────
 feedback:
   error_sound: null          # path to an error earcon .wav (optional)
+  # ready_sound: null        # no jingle after a start (default: assets/ready.wav)
   led:
     enabled: true
     brightness: 40

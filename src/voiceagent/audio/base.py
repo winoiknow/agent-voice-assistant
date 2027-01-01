@@ -52,6 +52,10 @@ class AudioIO(ABC):
     def drain_capture(self) -> None:  # noqa: B027 - optional hook; default no-op
         """Discard any buffered captured frames (e.g. accumulated during connect)."""
 
+    def silent_for(self) -> float | None:
+        """Seconds since the last captured frame arrived. None if that isn't known."""
+        return None
+
     # ── playback ─────────────────────────────────────────────────
     @abstractmethod
     async def play_pcm(self, data: bytes, fmt: AudioFormat | None = None) -> None:

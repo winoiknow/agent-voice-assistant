@@ -17,6 +17,7 @@ pairing secret, which we never log.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import shutil
 import signal
@@ -53,6 +54,25 @@ def _resolve_binary(binary: str) -> str:
     return str(candidate) if candidate.exists() else binary
 
 
+def has_connection(pid: int, proc: Path = Path("/proc")) -> bool:
+    """Whether the process has an open TCP connection to another machine or program."""
+    try:
+        sockets = {os.readlink(fd) for fd in (proc / str(pid) / "fd").iterdir()}
+    except OSError:
+        return False
+    for table in ("tcp", "tcp6"):
+        try:
+            lines = (proc / str(pid) / "net" / table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split()
+            # Field 3 is the state (01: established), field 9 the socket's number.
+            if len(fields) > 9 and fields[3] == "01" and f"socket:[{fields[9]}]" in sockets:
+                return True
+    return False
+
+
 class SendspinDaemon:
     def __init__(self, cfg: SendspinConfig, *, default_name: str = "voice-assistant") -> None:
         self.cfg = cfg
@@ -76,6 +96,10 @@ class SendspinDaemon:
 
     def is_running(self) -> bool:
         return self._proc is not None and self._proc.returncode is None
+
+    def is_connected(self) -> bool:
+        """Whether a server is connected to the player, or the player to a server."""
+        return self._proc is not None and self.is_running() and has_connection(self._proc.pid)
 
     async def start(self) -> None:
         if self.is_running():

@@ -31,6 +31,8 @@ def test_is_closer() -> None:
 class OneShotWake:
     """Fires a WakeEvent on the first frame, then never again."""
 
+    last_score = None
+
     def __init__(self, preroll: bytes = b"") -> None:
         self._fired = False
         self.preroll = preroll

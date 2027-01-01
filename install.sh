@@ -31,6 +31,38 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
 sudo systemctl enable --now avahi-daemon 2>/dev/null || \
   warn "could not enable avahi-daemon; sendspin-cpp mDNS discovery needs it running."
 
+# 1b. A sound service. Systems without a desktop often have none. PulseAudio, because that's what this
+#     is tested with; a system that already has PulseAudio or PipeWire keeps it.
+if ! command -v pulseaudio >/dev/null 2>&1 && ! command -v pipewire-pulse >/dev/null 2>&1; then
+  say "Installing a sound service (PulseAudio)"
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    pulseaudio pulseaudio-utils libasound2-plugins dbus-user-session
+  systemctl --user daemon-reload || true
+  systemctl --user enable --now pulseaudio.socket 2>/dev/null || true
+elif ! command -v pactl >/dev/null 2>&1; then
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y pulseaudio-utils
+fi
+
+# 1c. Start at boot, without anyone logging in. A user who is logged in at the screen may use the sound
+#     hardware; without a screen, that takes membership of the audio group.
+ME="$(id -un)"
+NEEDS_REBOOT=0
+if ! id -nG "$ME" | tr ' ' '\n' | grep -qx audio; then
+  say "Letting $ME use the sound hardware"
+  sudo usermod -aG audio "$ME"
+fi
+# The user's services keep the groups from when they were first started, usually at login.
+MANAGER="$(systemctl show "user@$(id -u).service" -p MainPID --value 2>/dev/null || echo 0)"
+AUDIO_GID="$(getent group audio | cut -d: -f3)"
+if [ "${MANAGER:-0}" != 0 ] && ! grep -qwE "^Groups:.*[[:space:]]$AUDIO_GID" "/proc/$MANAGER/status"; then
+  NEEDS_REBOOT=1
+fi
+if [ "$(loginctl show-user "$ME" -p Linger --value 2>/dev/null)" != yes ]; then
+  say "Starting $ME's services at boot"
+  sudo loginctl enable-linger "$ME" ||
+    warn "could not turn that on; the assistant only starts once $ME is logged in."
+fi
+
 # 2. Clone or update the repo. When updating, stop a running service first so we
 #    don't swap the venv / code (and the sendspin child) out from under it.
 SERVICE_UNIT="voiceagent.service"
@@ -146,7 +178,7 @@ fi
 say "Building the sendspin-cpp player (slow on an SBC — first build only)"
 bash scripts/build-sendspin-cpp.sh --no-deps --install
 
-# 8. systemd user service (runs in the graphical session so it shares PulseAudio).
+# 8. systemd user service: sound belongs to a user. It starts at boot because of step 1c.
 say "Installing systemd user service"
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR"
@@ -187,7 +219,8 @@ $(say "Installed — agent-voice-assistant @ $NEW_REV")
   Update    : re-run this installer (curl … | bash) — idempotent, restarts the service
   Uninstall : bash $INSTALL_DIR/uninstall.sh   (add --purge to also remove config/state)
 
-Note: the service runs in your graphical login session (for PulseAudio access).
-For unattended boot, enable desktop auto-login, or 'loginctl enable-linger $(id -un)'
-once PulseAudio/PipeWire is confirmed to start under a lingering session.
+It starts by itself when the board does, also without a screen or anyone logging in.
 EOF
+if [ "$NEEDS_REBOOT" = 1 ]; then
+  warn "Restart the board once: $ME may use the sound hardware only after that."
+fi

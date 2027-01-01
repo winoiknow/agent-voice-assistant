@@ -78,3 +78,13 @@ def test_log_file_is_written_and_redacts(tmp_path: Path) -> None:
         assert record["api_key"] == _REDACTED  # secret never hits the file
     finally:
         configure_logging(LoggingConfig())  # reset global logging for other tests
+
+
+def test_peaks_start_over_with_each_heartbeat() -> None:
+    metrics = Metrics()
+    metrics.peak("wake_score", 0.4)
+    metrics.peak("wake_score", 0.2)
+    reporter = MetricsReporter(metrics, ObservabilityConfig(heartbeat_interval_s=60))
+    assert metrics.snapshot()["peaks"] == {"wake_score": 0.4}
+    reporter.emit()
+    assert metrics.snapshot()["peaks"] == {}

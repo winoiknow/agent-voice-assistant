@@ -30,6 +30,7 @@ class LedState(Enum):
     THINKING = "thinking"  # awaiting model (pulsing blue — exact)
     SPEAKING = "speaking"  # response playing (target: sequential blue)
     ERROR = "error"  # fail-safe
+    READY = "ready"  # the start is complete
 
 
 class LedController:
@@ -54,6 +55,8 @@ class LedController:
         if state is LedState.SPEAKING:
             # Target sequential blue -> nearest steady blue.
             return (LedEffect.SINGLE, self.cfg.speak_color)
+        if state is LedState.READY:
+            return (LedEffect.RAINBOW, self.cfg.listen_color)  # the color has no effect here
         if state is LedState.ERROR:
             return (LedEffect.BREATH, _ERROR_COLOR)
         return None  # pragma: no cover - exhaustive above

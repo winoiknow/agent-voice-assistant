@@ -10,10 +10,19 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
+import threading
 from functools import partial
 
 from voiceagent.audio import create_audio_io
+from voiceagent.audio.base import AudioIO
+from voiceagent.audio.ready import (
+    ensure_microphone,
+    restart_after_boot,
+    restart_chip,
+    watch_microphone,
+)
 from voiceagent.config import Settings
 from voiceagent.logging_setup import get_logger
 from voiceagent.media import MediaController
@@ -26,6 +35,10 @@ from voiceagent.wakeword import create_wake_detector
 log = get_logger("app")
 
 
+# How long stopping may take after the microphone failed.
+STOP_S = 15.0
+
+
 class App:
     """Owns the runtime lifecycle of the voice assistant."""
 
@@ -34,17 +47,23 @@ class App:
         self._orchestrator: Orchestrator | None = None
         self._certificate = ClientCertificate.from_config(settings.realtime)
         self._conn_manager: WarmConnectionManager | None = None
+        self._stop = asyncio.Event()
+        self._audio: AudioIO | None = None
+        self._media: MediaController | None = None
+        self._watcher: asyncio.Task[None] | None = None
+        self._microphone_failed = False
 
     def request_shutdown(self, *, reason: str = "signal") -> None:
         log.info("shutdown_requested", reason=reason)
+        self._stop.set()
         if self._orchestrator is not None:
             self._orchestrator.request_shutdown()
 
     def _build_orchestrator(self) -> Orchestrator:
-        audio = create_audio_io(self.settings.audio)
+        audio = self._audio = create_audio_io(self.settings.audio)
         wake = create_wake_detector(self.settings.wakeword, self.settings.audio.capture_rate)
         led = LedController(create_xvf_host(self.settings.respeaker), self.settings.feedback.led)
-        media = MediaController(self.settings, audio)
+        media = self._media = MediaController(self.settings, audio)
         if self.settings.realtime.warm_connection:
             self._conn_manager = WarmConnectionManager(
                 self.settings.realtime, certificate=self._certificate)
@@ -59,7 +78,8 @@ class App:
             log.info("arbitration_enabled", community=arb.community)
         return Orchestrator(self.settings, audio, wake, led, media=media,
                             conn_manager=self._conn_manager,
-                            certificate=self._certificate, arbitrator=arbitrator)
+                            certificate=self._certificate, arbitrator=arbitrator,
+                            before_listening=self._before_listening)
 
     async def run(self) -> None:
         """Build subsystems and run the orchestrator until shutdown."""
@@ -74,7 +94,13 @@ class App:
             device=self.settings.device.name,
             wire_format=("16k-native" if self.settings.realtime.native_16k else "24k-openai"),
         )
+        # First, because this already opens every sound device for a moment.
         self._orchestrator = self._build_orchestrator()
+        await restart_after_boot(
+            self.settings, self._stop, create_xvf_host(self.settings.respeaker))
+        if self._stop.is_set():
+            log.info("stopped")
+            return
         keeper = None
         if self._certificate is not None:
             keeper = asyncio.create_task(self._certificate.keep(
@@ -82,11 +108,40 @@ class App:
         try:
             await self._orchestrator.run()
         finally:
+            if self._watcher is not None:
+                self._watcher.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._watcher
             if keeper is not None:
                 keeper.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await keeper
         log.info("stopped")
+        if self._microphone_failed:
+            # systemd starts us again, and we open the microphone anew.
+            raise SystemExit(1)
+
+    async def _before_listening(self) -> None:
+        """Music player first, then the microphone. The orchestrator then opens it."""
+        assert self._media is not None
+        await self._media.wait_for_player(self._stop)
+        if await ensure_microphone(
+            self.settings, self._stop, create_xvf_host(self.settings.respeaker)
+        ):
+            # Only when it works now: otherwise we would restart over and over.
+            self._watcher = asyncio.create_task(self._watch())
+
+    async def _watch(self) -> None:
+        assert self._audio is not None
+        await watch_microphone(self._audio)
+        self._microphone_failed = True
+        # Closing a microphone that is stuck can block forever, and the event loop with it.
+        deadline = threading.Timer(STOP_S, os._exit, (1,))
+        deadline.daemon = True
+        deadline.start()
+        # Before we close it: once the chip is gone, closing works.
+        await restart_chip(create_xvf_host(self.settings.respeaker))
+        self.request_shutdown(reason="microphone")
 
 
 async def run_app(settings: Settings) -> None:
