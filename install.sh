@@ -96,7 +96,7 @@ pip install --quiet -e ".[audio,wakeword,realtime,media]"
 pip install --quiet --no-deps openwakeword
 
 # 4. Vendor the reSpeaker xvf_host control binary (aarch64 build), at the version we tested
-#    with firmware 2.0.6.
+#    with firmware 2.0.6 and 2.0.10.
 XVF_TOOLS="725f38464e73477a30aba9f5c220f1cfdc66d682"
 if [ "$arch" = "aarch64" ] && [ ! -x "vendor/xvf_host/xvf_host" ]; then
   say "Fetching xvf_host (reSpeaker rpi_64bit)"

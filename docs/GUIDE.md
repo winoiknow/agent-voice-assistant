@@ -126,6 +126,62 @@ On startup we wait for the player to come up and, if it's at `0.0`, restore the
 `media.startup_volume` (default `0.25`) when there's no record. A player that comes
 up with a real volume is left untouched.
 
+## Microphone firmware
+
+**Use version 2.0.10 or later of the reSpeaker's firmware.** With older versions, such as 2.0.6, the microphone can come back from a
+restart of the board with the wrong USB settings, and then sends no sound. The assistant works around that by restarting the
+microphone's chip, so the update isn't urgent.
+
+On an Orange Pi Zero 2W, a restart without that workaround left 2.0.6 silent. 2.0.10 worked after two restarts and a power cut.
+
+**1. See what you have:**
+
+```bash
+cd ~/agent-voice-assistant/vendor/xvf_host
+./xvf_host VERSION        # 2 0 6 is version 2.0.6
+./xvf_host BLD_MSG        # has to say ua-io16-sqr
+```
+
+These steps are only for the USB firmware `ua-io16-sqr` (16 kHz, two channels). If it says something else, don't continue.
+
+**2. Download it and check the file.** It was published twice under the same name, so the check matters:
+
+```bash
+sudo apt install dfu-util
+mkdir -p ~/xvf-update && cd ~/xvf-update
+curl -fLO https://raw.githubusercontent.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/c410f94ba366ebb7eab0db27d8f309b072d8a203/xmos_firmwares/usb/old_firmwares/respeaker_xvf3800_usb_dfu_firmware_v2.0.10.bin
+echo "81593709500cf02ca209fbfb028030ddc5438763ceaf5fe9019a3164705af843  respeaker_xvf3800_usb_dfu_firmware_v2.0.10.bin" | sha256sum -c
+```
+
+Only go on if it says `OK`.
+
+**3. Write it.** It takes about a minute. **Don't cut the power or unplug the microphone** until it's done:
+
+```bash
+systemctl --user stop voiceagent
+sudo dfu-util -d 2886:001a -R -e -a 1 -D respeaker_xvf3800_usb_dfu_firmware_v2.0.10.bin
+```
+
+It ends with `Download done.` and `Done!`. A warning about the DFU suffix, or an error right after `Done!` while it resets the USB
+connection, doesn't matter.
+
+**4. Check it and start again:**
+
+```bash
+~/agent-voice-assistant/vendor/xvf_host/xvf_host VERSION     # 2 0 10
+systemctl --user start voiceagent
+```
+
+**To go back to 2.0.6,** do the same with
+[this file](https://raw.githubusercontent.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/c410f94ba366ebb7eab0db27d8f309b072d8a203/xmos_firmwares/usb/old_firmwares/respeaker_xvf3800_usb_dfu_firmware_v2.0.6.bin). Its checksum is
+`c95fd3dec7597c72a24bc7e5212e6db136144956d5569f24b518ecfc1540ef09`.
+
+**If the microphone doesn't come back,** unplug it, and hold its mute button while you plug it in again. That starts its recovery mode, in
+which you can write the firmware again. More is in [Seeed's guide](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/xmos_firmwares/dfu_guide.md).
+
+Don't use `xvf_host SAVE_CONFIGURATION` or `respeaker.save_to_flash: true`: some people's microphones no longer started after saving
+settings. The assistant works without it. Settings that `voiceagent respeaker-tune` applies then last until the chip restarts.
+
 ## Operation & troubleshooting
 
 **Manage the service**
@@ -144,10 +200,11 @@ thinking|speaking>`; following the log is the quickest way to see where a turn i
 `loginctl show-user $(id -un) -p Linger` says `yes`. The installer turns that on; by hand it's
 `sudo loginctl enable-linger $(id -un)`. Without a screen, your user also has to be in the `audio` group.
 
-**It started, but doesn't hear anything.** At boot it waits up to a minute for the microphone, and then starts
+**It started, but doesn't hear anything.** At boot it waits up to 30 seconds for the microphone, and then starts
 without it (`microphone_not_found` in the log). Check the USB cable, then restart the service.
 
-The microphone can also be there and send nothing, which we saw after some starts of an Orange Pi. So the assistant
+The microphone can also be there and send nothing. That's a fault in its firmware 2.0.6, which 2.0.10 fixes: see
+[Microphone firmware](#microphone-firmware). The speaker also works with the old firmware, because the assistant
 restarts the microphone's chip once after each boot (`microphone_restarting`). If no sound arrives later, it does
 that again and starts anew, which takes about half a minute (`microphone_silent` or `microphone_stopped_sending`).
 If it logs `microphone_stays_silent`, unplug the reSpeaker, plug it in again, and restart the service.
